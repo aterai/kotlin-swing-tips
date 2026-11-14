@@ -3,6 +3,7 @@
 
 # Log file
 *.log
+*.xml
 
 # BlueJ files
 *.ctxt
@@ -32,3 +33,4 @@ gradle/
 .classpath
 .project
 .idea/
+ktlint
