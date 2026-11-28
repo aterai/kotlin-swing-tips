@@ -8,11 +8,11 @@ import javax.swing.*
 
 fun createUI(): Component {
   val p = JPanel(GridLayout(1, 2, 10, 0))
-  val h = ListItemTransferHandler()
+  val handler = ListItemTransferHandler()
   val help = "Drag & Drop(Copy, Cut, Paste) between JLists"
   p.border = BorderFactory.createTitledBorder(help)
-  p.add(JScrollPane(makeList(h)))
-  p.add(JScrollPane(makeList(h)))
+  p.add(JScrollPane(createList(handler)))
+  p.add(JScrollPane(createList(handler)))
   return JPanel(BorderLayout()).also {
     it.add(p)
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
@@ -20,7 +20,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeList(handler: TransferHandler): JList<Color> {
+private fun createList(handler: TransferHandler): JList<Color> {
   val listModel = DefaultListModel<Color>().also {
     it.addElement(Color.RED)
     it.addElement(Color.BLUE)
@@ -35,7 +35,7 @@ private fun makeList(handler: TransferHandler): JList<Color> {
       selectionBackground = null // Nimbus
       cellRenderer = null
       super.updateUI()
-      selectionModel.selectionMode = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+      selectionMode = ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
       dropMode = DropMode.INSERT
       dragEnabled = true
       val renderer = cellRenderer
@@ -149,8 +149,13 @@ private class ListItemTransferHandler : TransferHandler() {
 
   override fun importData(
     comp: JComponent,
-    t: Transferable,
-  ) = importData(TransferSupport(comp, t))
+    t: Transferable?,
+  ): Boolean {
+    // The clipboard may be empty or may contain data of an unsupported flavor
+    // (e.g. text copied from another application), so check it before importing.
+    val support = t?.let { TransferSupport(comp, it) }
+    return support != null && canImport(support) && importData(support)
+  }
 
   override fun exportDone(
     c: JComponent,
@@ -183,20 +188,19 @@ private class ListItemTransferHandler : TransferHandler() {
 
   private fun getIndex(info: TransferSupport): Int {
     val target = info.component as? JList<*> ?: return -1
-    var index = if (info.isDrop) { // Mouse Drag & Drop
-      val tdl = info.dropLocation
-      if (tdl is JList.DropLocation) {
-        tdl.index
+    val index = if (info.isDrop) { // Mouse Drag & Drop
+      val location = info.dropLocation
+      if (location is JList.DropLocation) {
+        location.index
       } else {
         target.selectedIndex
       }
-    } else { // Keyboard Copy & Paste
+    } else { // Keyboard or JPopupMenu Cut, Copy & Paste
       target.selectedIndex
     }
-    val max = (target.model as? DefaultListModel<*>)?.size ?: -1
-    index = if (index < 0) max else index
-    index = index.coerceAtMost(max)
-    return index
+    val max = target.model.size
+    // If it is out of range, it is appended to the end
+    return if (index < 0 || index > max) max else index
   }
 
   companion object {
