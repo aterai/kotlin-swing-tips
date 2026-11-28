@@ -15,24 +15,27 @@ import javax.swing.tree.MutableTreeNode
 import javax.swing.tree.TreeSelectionModel
 
 fun createUI() = JTabbedPane().also {
-  it.add("JList", makeListPanel())
-  it.add("JTable", makeTablePanel())
-  it.add("JTree", makeTreePanel())
+  it.add("JList", createListPanel())
+  it.add("JTable", createTablePanel())
+  it.add("JTree", createTreePanel())
   // Default drop line color: UIManager.put("List.dropLineColor", null)
   // Hide drop lines: UIManager.put("List.dropLineColor", Color(0x0, true))
   it.preferredSize = Dimension(320, 240)
 }
 
-private fun makeColorChooserButton(key: String): JButton {
+private fun createColorChooserButton(key: String): JButton {
   val button = JButton(key)
   button.addActionListener {
     val c = JColorChooser.showDialog(button.rootPane, key, UIManager.getColor(key))
-    UIManager.put(key, c)
+    // A null color means the dialog was canceled, so keep the current color
+    if (c != null) {
+      UIManager.put(key, c)
+    }
   }
   return button
 }
 
-private fun makeListPanel(): Component {
+private fun createListPanel(): Component {
   val model = DefaultListModel<String>()
   model.addElement("1111")
   model.addElement("22222222")
@@ -46,14 +49,14 @@ private fun makeListPanel(): Component {
 
   val box = Box.createHorizontalBox()
   box.add(Box.createHorizontalGlue())
-  box.add(makeColorChooserButton("List.dropLineColor"))
+  box.add(createColorChooserButton("List.dropLineColor"))
   val p = JPanel(BorderLayout())
   p.add(JScrollPane(list))
   p.add(box, BorderLayout.SOUTH)
   return p
 }
 
-private fun makeTablePanel(): Component {
+private fun createTablePanel(): Component {
   val columnNames = arrayOf("String", "Integer", "Boolean")
   val data = arrayOf<Array<Any>>(
     arrayOf("AAA", 12, true),
@@ -88,15 +91,15 @@ private fun makeTablePanel(): Component {
 
   val box = Box.createHorizontalBox()
   box.add(Box.createHorizontalGlue())
-  box.add(makeColorChooserButton("Table.dropLineColor"))
-  box.add(makeColorChooserButton("Table.dropLineShortColor"))
+  box.add(createColorChooserButton("Table.dropLineColor"))
+  box.add(createColorChooserButton("Table.dropLineShortColor"))
   val p = JPanel(BorderLayout())
   p.add(JScrollPane(table))
   p.add(box, BorderLayout.SOUTH)
   return p
 }
 
-private fun makeTree(handler: TransferHandler): JTree {
+private fun createTree(handler: TransferHandler): JTree {
   val tree = JTree()
   tree.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
   tree.isRootVisible = false
@@ -119,14 +122,14 @@ private fun makeTree(handler: TransferHandler): JTree {
   return tree
 }
 
-private fun makeTreePanel(): Component {
+private fun createTreePanel(): Component {
   val handler = TreeTransferHandler()
   val p = JPanel(GridLayout(1, 2))
-  p.add(JScrollPane(makeTree(handler)))
-  p.add(JScrollPane(makeTree(handler)))
+  p.add(JScrollPane(createTree(handler)))
+  p.add(JScrollPane(createTree(handler)))
   val box = Box.createHorizontalBox()
   box.add(Box.createHorizontalGlue())
-  box.add(makeColorChooserButton("Tree.dropLineColor"))
+  box.add(createColorChooserButton("Tree.dropLineColor"))
   val panel = JPanel(BorderLayout())
   panel.add(p)
   panel.add(box, BorderLayout.SOUTH)
@@ -223,20 +226,16 @@ private class ListItemTransferHandler : TransferHandler() {
 
   private fun getIndex(info: TransferSupport): Int {
     val target = info.component as? JList<*> ?: return -1
-    var index = if (info.isDrop) { // Mouse Drag & Drop
-      val tdl = info.dropLocation
-      if (tdl is JList.DropLocation) {
-        tdl.index
-      } else {
-        target.selectedIndex
-      }
+    val location = info.dropLocation
+    val index = if (info.isDrop && location is JList.DropLocation) {
+      // Mouse Drag & Drop
+      location.index
     } else { // Keyboard Copy & Paste
       target.selectedIndex
     }
-    val max = (target.model as? DefaultListModel<*>)?.size ?: -1
-    index = if (index < 0) max else index
-    index = index.coerceAtMost(max)
-    return index
+    val max = target.model.size
+    // If it is out of range, it is appended to the end
+    return if (index < 0) max else index.coerceAtMost(max)
   }
 
   companion object {
