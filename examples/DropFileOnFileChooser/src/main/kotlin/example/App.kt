@@ -11,22 +11,14 @@ fun createUI(): Component {
   val button1 = JButton("Default")
   button1.addActionListener {
     val chooser = JFileChooser()
-    chooser.isMultiSelectionEnabled = check.isSelected
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+    showOpenDialog(chooser, check.isSelected, log)
   }
 
   val button2 = JButton("TransferHandler")
   button2.addActionListener {
     val chooser = JFileChooser()
-    chooser.isMultiSelectionEnabled = check.isSelected
     chooser.transferHandler = FileChooserTransferHandler()
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+    showOpenDialog(chooser, check.isSelected, log)
   }
   val p = JPanel()
   p.border = BorderFactory.createTitledBorder("JFileChooser")
@@ -41,12 +33,29 @@ fun createUI(): Component {
   }
 }
 
+private fun showOpenDialog(
+  chooser: JFileChooser,
+  multi: Boolean,
+  log: JTextArea,
+) {
+  chooser.isMultiSelectionEnabled = multi
+  val retValue = chooser.showOpenDialog(log.rootPane)
+  if (retValue == JFileChooser.APPROVE_OPTION) {
+    // In multi-selection mode, log all selected files, not just the first one
+    val files = if (multi) chooser.selectedFiles else arrayOf(chooser.selectedFile)
+    log.text = ""
+    for (f in files) {
+      log.append(f.absolutePath + "\n")
+    }
+  }
+}
+
 private class FileChooserTransferHandler : TransferHandler() {
   override fun canImport(support: TransferSupport) = support.isDrop &&
     support.isDataFlavorSupported(DataFlavor.javaFileListFlavor) &&
     support.component is JFileChooser
 
-  override fun importData(support: TransferSupport) = runCatching {
+  override fun importData(support: TransferSupport): Boolean = runCatching {
     val fc = support.component as? JFileChooser ?: return false
     val t = support.transferable
     val list = t.getTransferData(DataFlavor.javaFileListFlavor) as? List<*>
