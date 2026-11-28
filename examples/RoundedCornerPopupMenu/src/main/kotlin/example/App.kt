@@ -26,10 +26,7 @@ private fun createPopupMenu(): JPopupMenu {
     val model = tree?.model as? DefaultTreeModel
     val path = tree?.selectionPath
     if (path != null && model != null) {
-      val parent = path.getLastPathComponent() as? DefaultMutableTreeNode
-      val child = DefaultMutableTreeNode("New node")
-      model.insertNodeInto(child, parent, parent?.childCount ?: 0)
-      tree.scrollPathToVisible(TreePath(child.path))
+      addNode(tree, model, path)
     }
   }
   p.addSeparator()
@@ -46,6 +43,17 @@ private fun createPopupMenu(): JPopupMenu {
   p.add(JCheckBoxMenuItem("JCheckBoxMenuItem"))
   p.add(JRadioButtonMenuItem("JRadioButtonMenuItem"))
   return p
+}
+
+private fun addNode(
+  tree: JTree,
+  model: DefaultTreeModel,
+  path: TreePath,
+) {
+  val parent = path.getLastPathComponent() as? DefaultMutableTreeNode
+  val child = DefaultMutableTreeNode("New node")
+  model.insertNodeInto(child, parent, parent?.childCount ?: 0)
+  tree.scrollPathToVisible(TreePath(child.path))
 }
 
 private fun removeNode(tree: JTree, path: TreePath) {
