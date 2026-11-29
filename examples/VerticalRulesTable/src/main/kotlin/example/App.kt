@@ -9,15 +9,15 @@ import javax.swing.table.TableCellRenderer
 import javax.swing.table.TableModel
 
 fun createUI(): Component {
-  val scroll = JScrollPane(makeTable())
+  val scroll = JScrollPane(createTable())
   return JPanel(GridLayout(2, 1)).also {
-    it.add(JScrollPane(makeTable()))
-    it.add(JLayer<JScrollPane>(scroll, BorderPaintLayerUI()))
+    it.add(JScrollPane(createTable()))
+    it.add(JLayer<JScrollPane>(scroll, VerticalRulesLayerUI()))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeModel(): TableModel {
+private fun createModel(): TableModel {
   val columnNames = arrayOf("A1", "B1", "A2", "B2")
   val data = arrayOf<Array<Any>>(
     arrayOf(1, 33, 5, 7),
@@ -30,8 +30,8 @@ private fun makeModel(): TableModel {
   }
 }
 
-private fun makeTable(): JTable {
-  return object : JTable(makeModel()) {
+private fun createTable(): JTable {
+  return object : JTable(createModel()) {
     override fun updateUI() {
       super.updateUI()
       setFillsViewportHeight(true)
@@ -56,30 +56,29 @@ private fun makeTable(): JTable {
   }
 }
 
-private class BorderPaintLayerUI : LayerUI<JScrollPane>() {
+private class VerticalRulesLayerUI : LayerUI<JScrollPane>() {
   override fun paint(g: Graphics, c: JComponent) {
     super.paint(g, c)
-    if (c is JLayer<*>) {
-      val view = c.getView()
-      if (view is JScrollPane) {
-        val viewport = view.getViewport()
-        val table = viewport.view as? JTable ?: return
-        paintVerticalRules(g, table, view)
-      }
-    }
+    val scroll = (c as? JLayer<*>)?.view as? JScrollPane ?: return
+    paintVerticalRules(g, scroll)
   }
 
-  private fun paintVerticalRules(g: Graphics, table: JTable, parent: JComponent) {
-    val g2 = g.create() as? Graphics2D ?: return
-    g2.paint = UIManager.getColor("Table.gridColor")
-    val columnCount = table.model.columnCount
-    if (columnCount % 2 == 0) {
-      val center = columnCount / 2 - 1
-      val x1 = table.getCellRect(0, center, false).maxX
-      val r = SwingUtilities.calculateInnerArea(parent, null)
-      g2.draw(Line2D.Double(x1, r.getY(), x1, r.getHeight()))
+  private fun paintVerticalRules(g: Graphics, scroll: JScrollPane) {
+    val table = scroll.viewport.view as? JTable ?: return
+    // Use the view column count, as getCellRect(...) expects a view column index
+    val columnCount = table.columnCount
+    if (columnCount > 0 && columnCount % 2 == 0) {
+      val g2 = g.create() as? Graphics2D ?: return
+      g2.paint = UIManager.getColor("Table.gridColor")
+      val cell = table.getCellRect(0, columnCount / 2 - 1, false)
+      // Convert from JTable coordinates to JScrollPane (= JLayer) coordinates,
+      // taking the JScrollPane border insets and horizontal scrolling into account
+      val pt = SwingUtilities.convertPoint(table, cell.x + cell.width, 0, scroll)
+      val r = SwingUtilities.calculateInnerArea(scroll, null)
+      val x1 = pt.x.toDouble()
+      g2.draw(Line2D.Double(x1, r.getY(), x1, r.maxY))
       val x2 = x1 + 2.0
-      g2.draw(Line2D.Double(x2, r.getY(), x2, r.getHeight()))
+      g2.draw(Line2D.Double(x2, r.getY(), x2, r.maxY))
       g2.dispose()
     }
   }
