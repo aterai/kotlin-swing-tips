@@ -8,15 +8,15 @@ import javax.swing.*
 
 fun createUI(): Component {
   val tabs = JTabbedPane()
-  tabs.addTab("JTable", makeTablePanel())
-  tabs.addTab("JTree", makeTreePanel())
+  tabs.addTab("JTable", createTablePanel())
+  tabs.addTab("JTree", createTreePanel())
   return JPanel(BorderLayout()).also {
     it.add(tabs)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeTablePanel(): JPanel {
+private fun createTablePanel(): JPanel {
   val p = JPanel(GridLayout(2, 1))
   p.add(JScrollPane(initTable(JTable(5, 5))))
   p.add(JScrollPane(initTable(PopupLocationTable(5, 5))))
@@ -31,7 +31,7 @@ private fun initTable(table: JTable): JTable {
   return table
 }
 
-private fun makeTreePanel(): JPanel {
+private fun createTreePanel(): JPanel {
   val p = JPanel(GridLayout(2, 1))
   p.add(JScrollPane(initTree(JTree())))
   p.add(JScrollPane(initTree(PopupLocationTree())))
@@ -70,8 +70,10 @@ private class PopupLocationTable(
     !isIgnoreKeys(e) && super.editCellAt(row, column, e)
 
   private fun getKeyPopupLocation(r: Rectangle): Point {
-    val px = if (getCellSelectionEnabled()) r.maxX else bounds.centerX
-    return Point(px.toInt(), r.maxY.toInt())
+    // getBounds() is in the parent (JViewport) coordinates and its x is negative
+    // when scrolled horizontally, so use the width to get the center in table coordinates
+    val px = if (getCellSelectionEnabled()) r.x + r.width else width / 2
+    return Point(px, r.y + r.height)
   }
 
   companion object {
@@ -149,7 +151,7 @@ private class PopupLocationTree : JTree() {
   override fun getPopupLocation(e: MouseEvent?): Point? {
     val r = getRowBounds(getLeadSelectionRow())
     return if (e == null && r != null) { // Menu key pressed
-      Point(r.minX.toInt(), r.maxY.toInt())
+      Point(r.x, r.y + r.height)
     } else {
       super.getPopupLocation(e)
     }
