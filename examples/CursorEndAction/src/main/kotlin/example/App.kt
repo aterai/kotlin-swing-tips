@@ -59,15 +59,20 @@ private class CursorEndAction : AbstractAction() {
     val c = e.source
     if (c is JTextComponent) {
       val offs = c.caretPosition
-      val rowEndOffs = runCatching {
+      val rowEnd = runCatching {
         Utilities.getRowEnd(c, offs)
-      }.getOrNull() ?: return
-      if (rowEndOffs == offs) {
+      }.getOrElse {
+        UIManager.getLookAndFeel().provideErrorFeedback(c)
+        return
+      }
+      if (rowEnd == offs) {
+        // Already at the end of the visual row: move to just before the newline
+        // that ends the paragraph (the last paragraph ends at length + 1).
         val length = c.document.length
         val end = Utilities.getParagraphElement(c, offs).endOffset
         c.caretPosition = min(length, end - 1)
       } else {
-        c.caretPosition = rowEndOffs
+        c.caretPosition = rowEnd
       }
     }
   }
