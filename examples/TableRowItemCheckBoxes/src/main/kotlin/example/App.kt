@@ -11,12 +11,12 @@ import javax.swing.table.TableCellEditor
 import javax.swing.table.TableModel
 
 fun createUI() = JPanel(GridLayout(2, 1)).also {
-  it.add(JScrollPane(JTable(makeModel())))
-  it.add(JScrollPane(CheckBoxTable(makeModel())))
+  it.add(JScrollPane(JTable(createModel())))
+  it.add(JScrollPane(CheckBoxTable(createModel())))
   it.preferredSize = Dimension(320, 240)
 }
 
-private fun makeModel(): TableModel {
+private fun createModel(): TableModel {
   val columnNames = arrayOf("String", "Integer", "CheckBox")
   val data = arrayOf<Array<Any>>(
     arrayOf("aaa", 12, false),
@@ -37,7 +37,7 @@ private class CheckBoxTable(
   private var checkedIndex = -1
 
   override fun updateUI() {
-    addMouseListener(handler)
+    removeMouseListener(handler)
     getSelectionModel().removeListSelectionListener(listener)
     super.updateUI()
     setSelectionModel(CheckBoxListSelectionModel())
@@ -46,12 +46,24 @@ private class CheckBoxTable(
     listener = ListSelectionListener {
       val sm = it.source
       if (checkedIndex < 0 && sm is ListSelectionModel) {
-        for (i in 0..<rowCount) {
-          model.setValueAt(sm.isSelectedIndex(i), i, CHECKBOX_COLUMN)
-        }
+        updateCheckBoxes(sm)
       }
     }
     getSelectionModel().addListSelectionListener(listener)
+  }
+
+  private fun updateCheckBoxes(sm: ListSelectionModel) {
+    val model = getModel()
+    for (i in 0..<rowCount) {
+      // The selection model uses view indices,
+      // the TableModel uses model indices
+      val modelRow = convertRowIndexToModel(i)
+      val selected = sm.isSelectedIndex(i)
+      // Update only changed rows to avoid firing redundant TableModelEvents
+      if (model.getValueAt(modelRow, CHECKBOX_COLUMN) != selected) {
+        model.setValueAt(selected, modelRow, CHECKBOX_COLUMN)
+      }
+    }
   }
 
   override fun prepareEditor(
@@ -96,8 +108,11 @@ private class CheckBoxTable(
     override fun mousePressed(e: MouseEvent) {
       val table = e.component as? JTable ?: return
       val pt = e.point
-      if (table.columnAtPoint(pt) == CHECKBOX_COLUMN) {
-        val row = table.rowAtPoint(pt)
+      val row = table.rowAtPoint(pt)
+      // Compare by model index so that the check still works
+      // after column reordering
+      val column = table.convertColumnIndexToModel(table.columnAtPoint(pt))
+      if (row >= 0 && column == CHECKBOX_COLUMN) {
         checkedIndex = row
         val sm = table.selectionModel
         if (sm.isSelectedIndex(row)) {
