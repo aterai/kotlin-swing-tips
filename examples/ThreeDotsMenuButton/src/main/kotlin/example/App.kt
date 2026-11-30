@@ -8,10 +8,10 @@ import javax.swing.*
 import javax.swing.plaf.LayerUI
 
 fun createUI(): Component {
-  val m = makeModel()
-  val l = makeScrollPane(makeList(m))
-  val r = JLayer(makeScrollPane(makeList(m)), RolloverLayerUI())
-  val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, l, r)
+  val model = createModel()
+  val left = createScrollPane(createList(model))
+  val right = JLayer(createScrollPane(createList(model)), RolloverLayerUI())
+  val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, left, right)
   split.resizeWeight = .5
   return JPanel(BorderLayout()).also {
     it.add(split)
@@ -19,7 +19,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeModel(): ListModel<String> {
+private fun createModel(): ListModel<String> {
   val model = DefaultListModel<String>()
   for (i in 0..99) {
     val indent = if (i % 10 == 0) "" else "    "
@@ -29,12 +29,19 @@ private fun makeModel(): ListModel<String> {
   return model
 }
 
-private fun <E> makeList(m: ListModel<E>): JList<E> {
+private fun <E> createList(m: ListModel<E>): JList<E> {
   val list = object : JList<E>(m) {
     override fun getToolTipText(e: MouseEvent): String? {
-      val idx = locationToIndex(e.point)
-      val value = model.getElementAt(idx)
-      return value?.toString() ?: super.getToolTipText(e)
+      val pt = e.point
+      val idx = locationToIndex(pt)
+      // locationToIndex(...) returns the nearest cell (or -1 if the list is empty),
+      // so make sure the mouse pointer is actually inside that cell
+      val r: Rectangle? = getCellBounds(idx, idx)
+      return if (r != null && r.contains(pt)) {
+        model.getElementAt(idx)?.toString()
+      } else {
+        super.getToolTipText(e)
+      }
     }
   }
   val renderer = list.cellRenderer
@@ -47,11 +54,11 @@ private fun <E> makeList(m: ListModel<E>): JList<E> {
       false,
     )
   }
-  list.componentPopupMenu = makePopupMenu()
+  list.componentPopupMenu = createPopupMenu()
   return list
 }
 
-private fun makePopupMenu(): JPopupMenu {
+private fun createPopupMenu(): JPopupMenu {
   val popup = JPopupMenu()
   popup.add("JMenuItem 1")
   popup.add("JMenuItem 2")
@@ -62,7 +69,7 @@ private fun makePopupMenu(): JPopupMenu {
   return popup
 }
 
-private fun makeScrollPane(c: JComponent) = object : JScrollPane(c) {
+private fun createScrollPane(c: JComponent) = object : JScrollPane(c) {
   override fun updateUI() {
     super.updateUI()
     setVerticalScrollBarPolicy(VERTICAL_SCROLLBAR_ALWAYS)
@@ -72,8 +79,8 @@ private fun makeScrollPane(c: JComponent) = object : JScrollPane(c) {
 
 private class RolloverLayerUI : LayerUI<JScrollPane>() {
   private val renderer = JPanel()
-  private var rolloverIdx = -1
-  private val loc = Point(-100, -100)
+  private var rolloverIndex = -1
+  private val mousePoint = Point(-100, -100)
   private val button = object : JButton(ThreeDotsIcon()) {
     override fun updateUI() {
       super.updateUI()
@@ -103,21 +110,12 @@ private class RolloverLayerUI : LayerUI<JScrollPane>() {
 
   override fun processMouseEvent(e: MouseEvent, l: JLayer<out JScrollPane>) {
     super.processMouseEvent(e, l)
-    val c = e.component as? JList<*> ?: return
+    val list = e.component as? JList<*> ?: return
     val id = e.id
     if (id == MouseEvent.MOUSE_CLICKED && SwingUtilities.isLeftMouseButton(e)) {
-      val r = c.getCellBounds(rolloverIdx, rolloverIdx)
-      val d = button.preferredSize
-      r.width = l.view.viewportBorderBounds.width - d.width
-      val popup = (c as? JComponent)?.componentPopupMenu
-      val pt = e.point
-      if (popup != null && !r.contains(pt)) {
-        popup.show(c, pt.x, pt.y)
-      }
-    } else if (id == MouseEvent.MOUSE_EXITED && rolloverIdx >= 0) {
-      c.repaint(c.getCellBounds(rolloverIdx, rolloverIdx))
-      rolloverIdx = -1
-      loc.setLocation(-100, -100)
+      showPopup(list, e.point)
+    } else if (id == MouseEvent.MOUSE_EXITED && rolloverIndex >= 0) {
+      hideButton(list)
     }
   }
 
@@ -125,39 +123,68 @@ private class RolloverLayerUI : LayerUI<JScrollPane>() {
     super.processMouseMotionEvent(e, l)
     val c = e.component
     if (e.id == MouseEvent.MOUSE_MOVED && c is JList<*>) {
-      loc.location = e.point
-      val prev = rolloverIdx
-      rolloverIdx = c.locationToIndex(loc)
-      if (rolloverIdx >= 0) {
-        val r = c.getCellBounds(rolloverIdx, rolloverIdx)
-        r.width = l.view.viewportBorderBounds.width
-        r.grow(0, r.height)
-        val rr = if (prev >= 0) r.union(c.getCellBounds(prev, prev)) else r
-        c.repaint(rr)
-      }
+      showButton(c, e.point)
     }
   }
 
   override fun paint(g: Graphics, c: JComponent) {
     super.paint(g, c)
-    val g2 = g.create() as? Graphics2D ?: return
     val list = getList(c)
-    if (list != null && rolloverIdx >= 0) {
-      val r = list.getCellBounds(rolloverIdx, rolloverIdx)
-      val cc = getRendererComponent(list, rolloverIdx)
-      val d = button.preferredSize
-      r.width = SwingUtilities.getUnwrappedParent(list).width - d.width
-      val buttonRollover = !r.contains(loc)
-      button.model.isRollover = buttonRollover
-      val rr = SwingUtilities.convertRectangle(list, r, c)
-      SwingUtilities.paintComponent(g2, cc, renderer, rr)
-      rr.x += rr.width
-      rr.width = d.width
-      g2.paint = cc.background
-      g2.fill(rr)
-      SwingUtilities.paintComponent(g2, button, renderer, rr)
+    val cellBounds = list?.let { getHighlightBounds(it) }
+    if (list != null && cellBounds != null) {
+      val g2 = g.create() as? Graphics2D ?: return
+      val rc = getRendererComponent(list, rolloverIndex)
+      button.model.isRollover = !cellBounds.contains(mousePoint)
+      val rect = SwingUtilities.convertRectangle(list, cellBounds, c)
+      SwingUtilities.paintComponent(g2, rc, renderer, rect)
+      rect.x += rect.width
+      rect.width = button.preferredSize.width
+      g2.paint = rc.background
+      g2.fill(rect)
+      SwingUtilities.paintComponent(g2, button, renderer, rect)
+      g2.dispose()
     }
-    g2.dispose()
+  }
+
+  // Returns the bounds of the highlighted cell excluding the button area,
+  // or null if no cell is highlighted
+  private fun getHighlightBounds(list: JList<*>): Rectangle? {
+    val r: Rectangle? = list.getCellBounds(rolloverIndex, rolloverIndex)
+    // The JList always tracks the viewport width (HORIZONTAL_SCROLLBAR_NEVER)
+    r?.width = list.width - button.preferredSize.width
+    return r
+  }
+
+  private fun showPopup(list: JList<*>, pt: Point) {
+    val r = getHighlightBounds(list)
+    val popup = list.componentPopupMenu
+    // r is null if the mouse was clicked before any cell was highlighted
+    if (r != null && popup != null && !r.contains(pt)) {
+      popup.show(list, pt.x, pt.y)
+    }
+  }
+
+  private fun hideButton(list: JList<*>) {
+    val r: Rectangle? = list.getCellBounds(rolloverIndex, rolloverIndex)
+    if (r != null) {
+      list.repaint(r)
+    }
+    rolloverIndex = -1
+    mousePoint.setLocation(-100, -100)
+  }
+
+  private fun showButton(list: JList<*>, pt: Point) {
+    mousePoint.location = pt
+    val prev = rolloverIndex
+    rolloverIndex = list.locationToIndex(pt)
+    // #30 ThreeDotsMenuButton: If you scroll too fast, multiple layers will be displayed
+    val r: Rectangle? = list.getCellBounds(rolloverIndex, rolloverIndex)
+    if (r != null) {
+      r.width = list.width
+      r.grow(0, r.height)
+      val prevBounds: Rectangle? = list.getCellBounds(prev, prev)
+      list.repaint(if (prevBounds == null) r else r.union(prevBounds))
+    }
   }
 
   companion object {
@@ -205,12 +232,14 @@ private class ThreeDotsIcon : Icon {
       g2.translate(x, y)
       g2.paint = if (rollover) Color.WHITE else Color.LIGHT_GRAY
       val count = 3
-      val diff = 4
-      val firstColumn = (r.width - count * diff) / 2
-      val firstRow = iconHeight / 2
+      val dotSize = 2
+      val gap = 4
+      // center the dots within the icon area
+      val firstColumn = (iconWidth - (count - 1) * gap - dotSize) / 2
+      val firstRow = (iconHeight - dotSize) / 2
       for (i in 0..<count) {
-        val column = firstColumn + i * diff
-        g2.fillRect(column, firstRow, 2, 2)
+        val column = firstColumn + i * gap
+        g2.fillRect(column, firstRow, dotSize, dotSize)
       }
     }
     g2.dispose()
