@@ -1,6 +1,7 @@
 package example
 
 import java.awt.*
+import java.awt.event.InputEvent
 import java.awt.event.MouseEvent
 import java.awt.geom.Line2D
 import javax.swing.*
@@ -11,7 +12,9 @@ import javax.swing.table.JTableHeader
 import javax.swing.table.TableModel
 
 fun createUI(): Component {
-  val table = JTable(makeModel())
+  val scroll0 = JScrollPane(JTable(createModel()))
+
+  val table = JTable(createModel())
   table.setShowGrid(false)
   table.fillsViewportHeight = true
   table.border = BorderFactory.createMatteBorder(0, 1, 1, 1, Color.GRAY)
@@ -22,25 +25,24 @@ fun createUI(): Component {
   header.background = table.background
   header.border = BorderFactory.createMatteBorder(1, 1, 1, 1, Color.GRAY)
 
-  val scroll = JScrollPane(table)
-  scroll.border = BorderFactory.createEmptyBorder()
-  scroll.viewportBorder = BorderFactory.createEmptyBorder()
+  val scroll1 = JScrollPane(table)
+  scroll1.border = BorderFactory.createEmptyBorder()
+  scroll1.viewportBorder = BorderFactory.createEmptyBorder()
 
-  val layerUI = TableHeaderRolloverLayerUI()
-  val mb = JMenuBar()
-  mb.add(LookAndFeelUtils.createLookAndFeelMenu())
+  val menuBar = JMenuBar()
+  menuBar.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(GridLayout(2, 1, 5, 5)).also {
-    EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
-    it.add(JLayer(JScrollPane(JTable(makeModel())), layerUI))
-    it.add(JLayer(scroll, layerUI))
+    EventQueue.invokeLater { it.rootPane.jMenuBar = menuBar }
+    it.add(JLayer(scroll0, TableHeaderRolloverLayerUI()))
+    it.add(JLayer(scroll1, TableHeaderRolloverLayerUI()))
     it.isOpaque = true
-    it.background = scroll.viewport.background
+    it.background = scroll0.viewport.background
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeModel(): TableModel {
+private fun createModel(): TableModel {
   val columnNames = arrayOf("String", "Integer", "Boolean")
   val data = arrayOf<Array<Any>>(
     arrayOf("aaa", 12, true),
@@ -82,31 +84,35 @@ private class FlatHeaderCellRenderer : DefaultTableCellRenderer() {
 }
 
 private class TableHeaderRolloverLayerUI : LayerUI<JScrollPane>() {
+  // Each JLayer needs its own instance, because the rollover state is held per LayerUI
   private var rollover = false
 
   override fun paint(g: Graphics, c: JComponent) {
     super.paint(g, c)
-    if (c is JLayer<*> && rollover) {
-      val scroll = c.view as? JScrollPane
-      val table = scroll?.viewport?.view as? JTable
-      val header = table?.tableHeader ?: return
+    val header = (c as? JLayer<*>)?.let { getTableHeader(it) }
+    if (rollover && header != null) {
       val g2 = g.create() as? Graphics2D ?: return
+      // The header rectangles are in JTableHeader coordinates, so convert them to
+      // JLayer coordinates and clip to the visible area of the column header viewport
+      g2.clip(SwingUtilities.convertRectangle(header, header.visibleRect, c))
+      val pt = SwingUtilities.convertPoint(header, 0, 0, c)
+      g2.translate(pt.x, pt.y)
       g2.paint = Color.GRAY
-      val s: Line2D = Line2D.Double()
-      val size = header.columnModel.columnCount
+      val line: Line2D = Line2D.Double()
+      val columnCount = header.columnModel.columnCount
       val gap = 2.0
-      for (i in 0..<size) {
+      for (i in 0..<columnCount) {
         val r = header.getHeaderRect(i)
         val y1 = r.getY() + gap
         val y2 = r.getY() + r.getHeight() - gap - gap
-        s.setLine(r.getX(), y1, r.getX(), y2)
         if (i != 0) {
-          g2.draw(s)
+          line.setLine(r.getX(), y1, r.getX(), y2)
+          g2.draw(line)
         }
-        if (i < size - 1) {
-          val xx = r.getX() + r.getWidth() - gap
-          s.setLine(xx, y1, xx, y2)
-          g2.draw(s)
+        if (i < columnCount - 1) {
+          val rightX = r.getX() + r.getWidth() - gap
+          line.setLine(rightX, y1, rightX, y2)
+          g2.draw(line)
         }
       }
       g2.dispose()
@@ -127,19 +133,38 @@ private class TableHeaderRolloverLayerUI : LayerUI<JScrollPane>() {
   override fun processMouseEvent(e: MouseEvent, l: JLayer<out JScrollPane?>) {
     super.processMouseEvent(e, l)
     val c = e.component
-    if (e.id == MouseEvent.MOUSE_RELEASED) {
-      rollover = c.bounds.contains(e.point)
-      c.repaint()
+    val id = e.id
+    if (id == MouseEvent.MOUSE_RELEASED) {
+      // e.point is in the source component coordinates, so use contains(...)
+      // instead of bounds.contains(...)
+      setRollover(l, c is JTableHeader && c.contains(e.point))
+    } else if (id == MouseEvent.MOUSE_EXITED && c is JTableHeader) {
+      // Keep the separators while dragging (e.g. resizing a TableColumn)
+      val dragging = e.modifiersEx and InputEvent.BUTTON1_DOWN_MASK != 0
+      if (!dragging) {
+        setRollover(l, false)
+      }
     }
   }
 
   override fun processMouseMotionEvent(e: MouseEvent, l: JLayer<out JScrollPane?>) {
     super.processMouseMotionEvent(e, l)
-    val c = e.component
     val id = e.id
-    val b = id == MouseEvent.MOUSE_MOVED || id == MouseEvent.MOUSE_DRAGGED
-    rollover = b && c is JTableHeader
-    l.repaint(c.bounds)
+    val moved = id == MouseEvent.MOUSE_MOVED || id == MouseEvent.MOUSE_DRAGGED
+    setRollover(l, moved && e.component is JTableHeader)
+  }
+
+  private fun setRollover(layer: JLayer<*>, newRollover: Boolean) {
+    // Repaint only when the rollover state changes
+    if (rollover != newRollover) {
+      rollover = newRollover
+      getTableHeader(layer)?.repaint()
+    }
+  }
+
+  private fun getTableHeader(layer: JLayer<*>): JTableHeader? {
+    val scroll = layer.view as? JScrollPane
+    return scroll?.columnHeader?.view as? JTableHeader
   }
 }
 
