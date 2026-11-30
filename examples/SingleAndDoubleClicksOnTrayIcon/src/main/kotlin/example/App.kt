@@ -8,6 +8,7 @@ import javax.swing.*
 import javax.swing.event.PopupMenuEvent
 import javax.swing.event.PopupMenuListener
 
+private const val CLICK_DELAY = 500
 private val popup = JPopupMenu()
 
 fun createUI(): Component {
@@ -17,11 +18,11 @@ fun createUI(): Component {
     it.add(scroll)
     EventQueue.invokeLater {
       (it.topLevelAncestor as? Frame)?.also { f ->
-        val dialog = JPopupMenu()
-        dialog.layout = BorderLayout()
-        dialog.add(makeLookAndFeelBox())
-        dialog.pack()
-        initPopupMenu(dialog, f)
+        val lnfPopup = JPopupMenu()
+        lnfPopup.layout = BorderLayout()
+        lnfPopup.add(makeLookAndFeelBox())
+        lnfPopup.pack()
+        initPopupMenu(lnfPopup, f)
       }
     }
     it.preferredSize = Dimension(320, 240)
@@ -44,34 +45,34 @@ private fun makeLookAndFeelBox(): Box {
   return box
 }
 
-private fun openLookAndFeelBox(lnf: JPopupMenu, tmp: JDialog, pt: Point) {
-  val p = TrayIconPopupMenuUtils.adjustPopupLocation(lnf, pt.x, pt.y)
-  p.move(p.x - 20, p.y - 20)
+private fun openLookAndFeelBox(lnfPopup: JPopupMenu, tmp: JDialog, pt: Point) {
+  val p = TrayIconPopupMenuUtils.adjustPopupLocation(lnfPopup, pt.x, pt.y)
+  p.translate(-20, -20)
   tmp.location = p
   tmp.isVisible = true
   tmp.toFront()
-  lnf.show(tmp, 0, 0)
+  lnfPopup.show(tmp, 0, 0)
 }
 
-private fun initPopupMenu(lnf: JPopupMenu, frame: Frame) {
+private fun initPopupMenu(lnfPopup: JPopupMenu, frame: Frame) {
   val tmp = JDialog()
   tmp.isUndecorated = true
   tmp.isAlwaysOnTop = true
+  // Hide the temporary parent window when the single-click window is closed
+  lnfPopup.addPopupMenuListener(TemporaryParentPopupListener(tmp))
   val loc = Point()
   val image = makeDefaultTrayImage()
   val icon = TrayIcon(image, "TRAY", null)
   icon.addMouseListener(TrayIconPopupMenuHandler(popup, tmp))
   icon.addMouseListener(object : MouseAdapter() {
-    private val timer = Timer(500) { e ->
-      (e.source as? Timer)?.stop()
-      openLookAndFeelBox(lnf, tmp, loc)
+    // Wait a little to see if a second click follows before treating it as a single click
+    private val timer = createSingleClickTimer {
+      openLookAndFeelBox(lnfPopup, tmp, loc)
     }
 
     override fun mousePressed(e: MouseEvent) {
       loc.location = e.point
       if (SwingUtilities.isLeftMouseButton(e)) {
-        timer.delay = 500
-        timer.isRepeats = false
         timer.start()
       }
     }
@@ -80,39 +81,26 @@ private fun initPopupMenu(lnf: JPopupMenu, frame: Frame) {
       val isDoubleClick = e.clickCount >= 2
       if (SwingUtilities.isLeftMouseButton(e) && isDoubleClick) {
         timer.stop()
-        lnf.isVisible = false
-        frame.isVisible = true
+        lnfPopup.isVisible = false
+        showFrame(frame)
       }
     }
   })
   runCatching {
     SystemTray.getSystemTray().add(icon)
   }
-  popup.addPopupMenuListener(object : PopupMenuListener {
-    override fun popupMenuWillBecomeVisible(e: PopupMenuEvent) {
-      // not needed
-    }
-
-    override fun popupMenuWillBecomeInvisible(e: PopupMenuEvent) {
-      tmp.isVisible = false
-    }
-
-    override fun popupMenuCanceled(e: PopupMenuEvent) {
-      tmp.isVisible = false
-    }
-  })
+  popup.addPopupMenuListener(TemporaryParentPopupListener(tmp))
   popup.add(makeLabel("Quick access", "Left-click")).addActionListener {
     EventQueue.invokeLater {
       openLookAndFeelBox(
-        lnf,
+        lnfPopup,
         tmp,
         loc,
       )
     }
   }
   popup.add(makeLabel("Settings", "Double-click")).addActionListener {
-    frame.extendedState = Frame.NORMAL
-    frame.isVisible = true
+    showFrame(frame)
   }
   popup.addSeparator()
   popup.add(makeLabel("Documentation", null))
@@ -127,6 +115,17 @@ private fun initPopupMenu(lnf: JPopupMenu, frame: Frame) {
       f.dispose()
     }
   }
+}
+
+private fun createSingleClickTimer(singleClickAction: () -> Unit) =
+  Timer(CLICK_DELAY) { singleClickAction() }.also {
+    it.isRepeats = false
+  }
+
+private fun showFrame(frame: Frame) {
+  // The frame is disposed while still in the ICONIFIED state, so restore it first
+  frame.extendedState = Frame.NORMAL
+  frame.isVisible = true
 }
 
 private fun makeLabel(title: String?, help: String?): String {
@@ -192,6 +191,22 @@ private object TrayIconPopupMenuUtils {
     p.x = p.x.coerceAtLeast(screenBounds.x)
     p.y = p.y.coerceAtLeast(screenBounds.y)
     return p
+  }
+}
+
+private class TemporaryParentPopupListener(
+  private val tmp: Window,
+) : PopupMenuListener {
+  override fun popupMenuWillBecomeVisible(e: PopupMenuEvent) {
+    // not needed
+  }
+
+  override fun popupMenuWillBecomeInvisible(e: PopupMenuEvent) {
+    tmp.isVisible = false
+  }
+
+  override fun popupMenuCanceled(e: PopupMenuEvent) {
+    tmp.isVisible = false
   }
 }
 
