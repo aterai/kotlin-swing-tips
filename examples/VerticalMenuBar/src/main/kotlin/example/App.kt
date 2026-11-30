@@ -41,10 +41,15 @@ fun createUI(): Component {
     override fun menuSelected(e: MenuEvent) {
       val menu = e.source
       if (menu is JMenu && menu.isTopLevelMenu) {
+        // Relocate the popup after BasicMenuUI has shown it below the menu
         EventQueue.invokeLater {
-          val loc = menu.locationOnScreen
-          loc.x += menu.width
-          menu.popupMenu.location = loc
+          // getLocationOnScreen() throws IllegalComponentStateException
+          // if the menu is no longer showing when this deferred task runs
+          if (menu.isShowing) {
+            val loc = menu.locationOnScreen
+            loc.x += menu.width
+            menu.popupMenu.location = loc
+          }
         }
       }
     }
@@ -75,10 +80,10 @@ fun createUI(): Component {
     it.rightComponent = JScrollPane(JTree())
   }
 
-  val mb = JMenuBar()
-  mb.add(LookAndFeelUtils.createLookAndFeelMenu())
+  val lafMenuBar = JMenuBar()
+  lafMenuBar.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(BorderLayout()).also {
-    EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
+    EventQueue.invokeLater { it.rootPane.jMenuBar = lafMenuBar }
     it.add(split)
     it.preferredSize = Dimension(320, 240)
   }
@@ -102,13 +107,13 @@ private fun initMenuBar(menuBar: JMenuBar) {
   val menu4 = JMenu("information")
   menu4.icon = UIManager.getIcon("OptionPane.informationIcon")
   menuBar.add(menu4)
-  menu4.add(makeSubMenu())
+  menu4.add(createSubMenu())
 
   menuBar.add(JSeparator(SwingConstants.HORIZONTAL))
-  menuBar.add(makeSubMenu())
+  menuBar.add(createSubMenu())
 }
 
-private fun makeSubMenu(): JMenu {
+private fun createSubMenu(): JMenu {
   val sub1 = JMenu("JMenu1")
   sub1.add("MenuItem1")
   sub1.add("MenuItem2")
