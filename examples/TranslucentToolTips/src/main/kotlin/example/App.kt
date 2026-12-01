@@ -16,7 +16,10 @@ import java.util.Locale
 import javax.swing.*
 
 val CELL_SIZE = Dimension(10, 10)
-val currentLocalDate: LocalDate = LocalDate.now(ZoneId.systemDefault())
+val today: LocalDate = LocalDate.now(ZoneId.systemDefault())
+
+// Fully transparent so that the list background shows through
+private val EMPTY_ICON = ContributionIcon(Color(0x0, true))
 private val color = Color(0x32_C8_32)
 private val activityIcons = listOf(
   ContributionIcon(Color(0xC8_C8_C8)),
@@ -26,7 +29,7 @@ private val activityIcons = listOf(
   ContributionIcon(color.darker().darker()),
 )
 private val weekList = object : JList<Contribution>(
-  CalendarViewListModel(currentLocalDate),
+  CalendarViewListModel(today),
 ) {
   private var tip: JToolTip? = null
 
@@ -48,17 +51,19 @@ private val weekList = object : JList<Contribution>(
     return getCellBounds(i, i)?.contains(p)?.let { getActivityText(i) }
   }
 
+  // Show the balloon centered just above the cell instead of below the mouse cursor
   override fun getToolTipLocation(e: MouseEvent): Point? {
     val p = e.point
     val i = locationToIndex(p)
     val rect = getCellBounds(i, i)
     val toolTipText = getToolTipText(e)
     return if (toolTipText != null && rect != null) {
-      val tip = createToolTip()
-      tip?.tipText = toolTipText
-      val d = tip?.preferredSize ?: Dimension()
-      val gap = 2
-      Point((rect.centerX - d.width / 2.0).toInt(), rect.y - d.height - gap)
+      val toolTip = createToolTip()
+      toolTip?.tipText = toolTipText
+      val d = toolTip?.preferredSize ?: Dimension()
+      val x = (rect.centerX - d.width / 2.0).toInt()
+      val y = rect.y - d.height - 2
+      Point(x, y)
     } else {
       null
     }
@@ -73,11 +78,10 @@ private val weekList = object : JList<Contribution>(
     return tip
   }
 
-  private fun getActivityText(idx: Int): String {
-    val c = model.getElementAt(idx)
-    val act = if (c.activity == 0) "No" else c.activity.toString()
-    val date = c.date.toString()
-    return "<html>$act contribution <span style='color:#C8C8C8'> on $date"
+  private fun getActivityText(index: Int): String {
+    val c = model.getElementAt(index)
+    val count = if (c.activity == 0) "No" else c.activity.toString()
+    return "<html>$count contribution <span style='color:#C8C8C8'> on ${c.date}"
   }
 }
 
@@ -93,9 +97,8 @@ fun createUI(): Component {
   }
   box.add(makeLabel("More", font))
 
-  val p = JPanel(GridBagLayout())
+  val p = createListBackgroundPanel()
   p.border = BorderFactory.createEmptyBorder(10, 2, 10, 2)
-  p.background = Color.WHITE
 
   val c = GridBagConstraints()
   p.add(makeWeekCalendar(weekList, font), c)
@@ -130,8 +133,8 @@ private class ContributionListRenderer : ListCellRenderer<Contribution> {
       isSelected,
       cellHasFocus,
     )
-    (c as? JLabel)?.icon = if (value.date.isAfter(currentLocalDate)) {
-      ContributionIcon(Color.WHITE)
+    (c as? JLabel)?.icon = if (value.date.isAfter(today)) {
+      EMPTY_ICON
     } else {
       activityIcons[value.activity]
     }
@@ -143,32 +146,50 @@ fun makeWeekCalendar(
   list: JList<*>,
   font: Font,
 ): Component {
-  val loc = Locale.getDefault()
-  val scroll = JScrollPane(list)
-  scroll.setColumnHeaderView(makeColumnHeader(loc))
-  scroll.setRowHeaderView(makeRowHeader(loc, font))
-  scroll.border = BorderFactory.createEmptyBorder()
-  scroll.verticalScrollBarPolicy = ScrollPaneConstants.VERTICAL_SCROLLBAR_NEVER
-  scroll.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
-  scroll.background = Color.WHITE
-  return scroll
+  val locale = Locale.getDefault()
+  val weekdayHeader = makeWeekdayHeader(locale, font)
+  val monthHeader = makeMonthHeader(locale, font)
+  return object : JScrollPane(list) {
+    override fun updateUI() {
+      super.updateUI()
+      border = BorderFactory.createEmptyBorder()
+      setColumnHeaderView(monthHeader)
+      setRowHeaderView(weekdayHeader)
+      verticalScrollBarPolicy = VERTICAL_SCROLLBAR_NEVER
+      horizontalScrollBarPolicy = HORIZONTAL_SCROLLBAR_NEVER
+      background = getListBackground()
+    }
+  }
 }
 
-private fun makeRowHeader(
-  loc: Locale,
+// Use the List.background of the current LookAndFeel instead of a fixed Color.WHITE,
+// so that the calendar area blends in with LookAndFeels such as Motif.
+// Copy it into a plain Color (not a UIResource), otherwise SynthLookAndFeel (Nimbus)
+// replaces it with its own Panel.background.
+private fun getListBackground() = Color(UIManager.getColor("List.background").rgb)
+
+private fun createListBackgroundPanel() = object : JPanel(GridBagLayout()) {
+  override fun updateUI() {
+    super.updateUI()
+    background = getListBackground()
+  }
+}
+
+private fun makeWeekdayHeader(
+  locale: Locale,
   font: Font,
 ): Component {
-  val weekFields = WeekFields.of(loc)
+  val firstDayOfWeek = WeekFields.of(locale).firstDayOfWeek
   val weekModel = DefaultListModel<String>()
-  val firstDayOfWeek = weekFields.firstDayOfWeek
-  DayOfWeek.entries.forEachIndexed { idx, _ ->
-    val isEven = idx % 2 == 0
-    if (isEven) {
-      weekModel.add(idx, "")
+  for (i in DayOfWeek.entries.indices) {
+    // Label only every other row (Mon, Wed, Fri in the US locale) to save space
+    val isEven = i % 2 == 0
+    val name = if (isEven) {
+      ""
     } else {
-      val week = firstDayOfWeek.plus(idx.toLong())
-      weekModel.add(idx, week.getDisplayName(TextStyle.SHORT_STANDALONE, loc))
+      firstDayOfWeek.plus(i.toLong()).getDisplayName(TextStyle.SHORT_STANDALONE, locale)
     }
+    weekModel.addElement(name)
   }
   return JList(weekModel).also {
     it.isEnabled = false
@@ -179,29 +200,33 @@ private fun makeRowHeader(
   }
 }
 
-private fun makeColumnHeader(loc: Locale): Component {
-  val colHeader = JPanel(GridBagLayout())
-  colHeader.background = Color.WHITE
+private fun makeMonthHeader(
+  locale: Locale,
+  font: Font,
+): Component {
+  val monthHeader = createListBackgroundPanel()
   val c = GridBagConstraints()
   c.gridx = 0
-  while (c.gridx < CalendarViewListModel.WEEK_VIEW) {
-    colHeader.add(Box.createHorizontalStrut(CELL_SIZE.width), c) // grid guides
+  while (c.gridx < CalendarViewListModel.WEEK_COUNT) {
+    monthHeader.add(Box.createHorizontalStrut(CELL_SIZE.width), c) // grid guides
     c.gridx++
   }
   c.anchor = GridBagConstraints.LINE_START
   c.gridy = 1
   c.gridwidth = 3 // use 3 columns to display the name of the month
+  // The last (gridwidth - 1) columns cannot hold a 3-column month label
+  val max = CalendarViewListModel.WEEK_COUNT - c.gridwidth + 1
   c.gridx = 0
-  while (c.gridx < CalendarViewListModel.WEEK_VIEW - c.gridwidth + 1) {
+  while (c.gridx < max) {
     val date = weekList.model.getElementAt(c.gridx * DayOfWeek.entries.size).date
-    val isSimplyFirstWeekOfMonth = date.month != date.minusWeeks(1).month
-    if (isSimplyFirstWeekOfMonth) {
-      val title = date.month.getDisplayName(TextStyle.SHORT, loc)
-      colHeader.add(makeLabel(title, colHeader.font), c)
+    val isFirstWeek = date.month != date.minusWeeks(1).month
+    if (isFirstWeek) {
+      val displayName = date.month.getDisplayName(TextStyle.SHORT, locale)
+      monthHeader.add(makeLabel(displayName, font), c)
     }
     c.gridx++
   }
-  return colHeader
+  return monthHeader
 }
 
 private fun makeLabel(title: String, font: Font) = JLabel(title).also {
@@ -218,29 +243,25 @@ private class CalendarViewListModel(
   date: LocalDate,
 ) : AbstractListModel<Contribution>() {
   private val startDate: LocalDate
-  private val displayDays: Int
-  private val contributionActivity = mutableMapOf<LocalDate, Int>()
+  private val activities: IntArray
 
   init {
+    // 1-based day-of-week index according to the first day of week of the default locale
     val dow = date[WeekFields.of(Locale.getDefault()).dayOfWeek()]
-    val minusWeeks = (WEEK_VIEW - 1).toLong()
-    val minusDays = (dow - 1).toLong()
-    this.startDate = date.minusWeeks(minusWeeks).minusDays(minusDays)
-    this.displayDays = DayOfWeek.entries.size * (WEEK_VIEW - 1) + dow
-    for (i in 0..<displayDays) {
-      contributionActivity[startDate.plusDays(i.toLong())] = (0..4).random()
-    }
+    startDate = date.minusWeeks(WEEK_COUNT - 1L).minusDays(dow - 1L)
+    // The last cell is today: (WEEK_COUNT - 1) full weeks + days elapsed in this week
+    val dayCount = DayOfWeek.entries.size * (WEEK_COUNT - 1) + dow
+    // Index the random activity levels by the offset from startDate instead of a Map
+    activities = IntArray(dayCount) { (0..4).random() }
   }
 
-  override fun getSize() = displayDays
+  override fun getSize() = activities.size
 
-  override fun getElementAt(index: Int): Contribution {
-    val date = startDate.plusDays(index.toLong())
-    return Contribution(date, contributionActivity[date] ?: 0)
-  }
+  override fun getElementAt(index: Int) =
+    Contribution(startDate.plusDays(index.toLong()), activities[index])
 
   companion object {
-    const val WEEK_VIEW = 27
+    const val WEEK_COUNT = 27
   }
 }
 
@@ -276,6 +297,7 @@ private class BalloonToolTip : JToolTip() {
       val c = e.component
       val f = e.changeFlags.toInt() and HierarchyEvent.SHOWING_CHANGED != 0
       if (f && c.isShowing) {
+        // A heavyweight popup window that supports per-pixel translucency
         SwingUtilities
           .getWindowAncestor(c)
           ?.takeIf { it.graphicsConfiguration?.isTranslucencyCapable == true }
