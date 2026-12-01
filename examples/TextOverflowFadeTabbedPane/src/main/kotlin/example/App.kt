@@ -113,8 +113,6 @@ private open class ClippedTitleTabbedPane : JTabbedPane() {
 }
 
 private open class TextOverflowFadeTabbedPane : ClippedTitleTabbedPane() {
-  // constructor(tabPlacement: Int) : super(tabPlacement)
-
   override fun insertTab(
     title: String?,
     icon: Icon?,
@@ -122,7 +120,9 @@ private open class TextOverflowFadeTabbedPane : ClippedTitleTabbedPane() {
     tip: String?,
     index: Int,
   ) {
-    super.insertTab(title, icon, c, tip ?: title, index)
+    // The super class already falls back to the title when the tip is null
+    super.insertTab(title, icon, c, tip, index)
+    // TextOverflowFadeLabel only paints the text, so the icon is shown by a separate JLabel
     val p = JPanel(BorderLayout(2, 0)).also {
       it.isOpaque = false
       it.add(JLabel(icon), BorderLayout.WEST)
@@ -136,38 +136,39 @@ private class TextOverflowFadeLabel(
   text: String,
 ) : JLabel(text) {
   override fun paintComponent(g: Graphics) {
-    val i = insets
-    val w = width - i.left - i.right
-    val h = height - i.top - i.bottom
-    val rect = Rectangle(i.left, i.top, w - LENGTH, h)
-
+    val str = text
+    if (str.isNullOrEmpty()) {
+      // TextLayout throws IllegalArgumentException for an empty string
+      super.paintComponent(g)
+      return
+    }
     val g2 = g.create() as? Graphics2D ?: return
     g2.font = g.font
     g2.paint = foreground
 
-    // val frc = g2.getFontRenderContext()
-    val tl = TextLayout(text, font, g2.fontRenderContext)
-    val baseline = getBaseline(w, h).toFloat()
-    val fx = i.left.toFloat()
-
+    val tl = TextLayout(str, font, g2.fontRenderContext)
+    val baseline = getBaseline(width, height).toFloat()
+    val rect = SwingUtilities.calculateInnerArea(this, null)
+    rect.width -= LENGTH
+    val textX = rect.x.toFloat()
     g2.clip = rect
-    tl.draw(g2, fx, baseline)
+    tl.draw(g2, textX, baseline)
 
+    // The fade-out area starts at the right edge of the opaque area (not at x = width)
+    val fadeX = rect.x + rect.width
     rect.width = 1
-    var alpha = 1f
-    for (x in w - LENGTH..<w) {
-      rect.x = x
-      alpha = maxOf(0f, alpha - DIFF)
+    for (j in 0..<LENGTH) {
+      rect.x = fadeX + j
+      val alpha = maxOf(0f, 1f - (j + 1) / LENGTH.toFloat())
       g2.composite = AlphaComposite.SrcOver.derive(alpha)
       g2.clip = rect
-      tl.draw(g2, fx, baseline)
+      tl.draw(g2, textX, baseline)
     }
     g2.dispose()
   }
 
   companion object {
     private const val LENGTH = 20
-    private const val DIFF = .05f
   }
 }
 
