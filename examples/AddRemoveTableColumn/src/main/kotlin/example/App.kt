@@ -1,9 +1,11 @@
 package example
 
 import java.awt.*
+import java.awt.event.ItemEvent
 import javax.swing.*
 import javax.swing.table.DefaultTableModel
 import javax.swing.table.JTableHeader
+import javax.swing.table.TableColumn
 import javax.swing.table.TableColumnModel
 
 fun createUI(): Component {
@@ -24,8 +26,8 @@ private class TableHeaderPopupMenu(
       val name = tableColumn.headerValue?.toString() ?: ""
       val item = JCheckBoxMenuItem(name, true)
       item.addItemListener { e ->
-        if ((e.itemSelectable as? AbstractButton)?.isSelected == true) {
-          columnModel.addColumn(tableColumn)
+        if (e.stateChange == ItemEvent.SELECTED) {
+          addColumn(columnModel, tableColumn)
         } else {
           columnModel.removeColumn(tableColumn)
         }
@@ -41,6 +43,8 @@ private class TableHeaderPopupMenu(
     y: Int,
   ) {
     (c as? JTableHeader)?.also {
+      // Clear the dragged column to avoid ArrayIndexOutOfBoundsException
+      // when a column is removed while the popup stays open (Java 9+)
       it.draggedColumn = null
       it.repaint()
       it.table.repaint()
@@ -49,16 +53,28 @@ private class TableHeaderPopupMenu(
     }
   }
 
+  // Prevent all columns from being hidden by disabling the last selected item
   private fun updateMenuItems(columnModel: TableColumnModel) {
-    val isOnlyOneMenu = columnModel.columnCount == 1
-    if (isOnlyOneMenu) {
-      descendants(this)
-        .map { it.component }
-        .forEach { it.isEnabled = it !is AbstractButton || !it.isSelected }
-    } else {
-      descendants(this)
-        .forEach { it.component.isEnabled = true }
-    }
+    val isOnlyOne = columnModel.columnCount == 1
+    descendants(this)
+      .map { it.component }
+      .forEach { it.isEnabled = !isOnlyOne || !isSelected(it) }
+  }
+
+  private fun isSelected(c: Component) = c is AbstractButton && c.isSelected
+
+  // Restore the column near its original position instead of appending it to the end
+  private fun addColumn(
+    model: TableColumnModel,
+    column: TableColumn,
+  ) {
+    val modelIndex = column.modelIndex
+    val count = model.columnCount
+    val target = (0 until count)
+      .firstOrNull { model.getColumn(it).modelIndex > modelIndex }
+      ?: count
+    model.addColumn(column)
+    model.moveColumn(count, target)
   }
 
   private fun descendants(me: MenuElement): List<MenuElement> =
