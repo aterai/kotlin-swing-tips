@@ -9,13 +9,13 @@ fun createUI(): Component {
   val text = "012345678901234567890123456789012345678901234567890123456789"
   val box = Box.createVerticalBox().also {
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
-    it.add(makeTitledPanel("default JLabel ellipsis", JLabel(text)))
+    it.add(createTitledPanel("default JLabel ellipsis", JLabel(text)))
     it.add(Box.createVerticalStrut(5))
-    it.add(makeTitledPanel("html JLabel fade out", FadeOutLabel("<html>$text")))
+    it.add(createTitledPanel("html JLabel fade out", FadeOutLabel("<html>$text")))
     it.add(Box.createVerticalStrut(5))
-    it.add(makeTitledPanel("JLabel TextLayout fade out", TextOverflowFadeLabel(text)))
+    it.add(createTitledPanel("JLabel TextLayout fade out", TextOverflowFadeLabel(text)))
     it.add(Box.createVerticalStrut(5))
-    it.add(makeTitledPanel("JLabel BufferedImage fade out", FadingOutLabel(text)))
+    it.add(createTitledPanel("JLabel BufferedImage fade out", FadingOutLabel(text)))
     it.add(Box.createVerticalGlue())
   }
   return JPanel(BorderLayout()).also {
@@ -24,7 +24,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
@@ -50,11 +50,12 @@ private class FadeOutLabel(
     g2.composite = AlphaComposite.SrcOver.derive(.99999f)
     super.paintComponent(g2)
 
+    // The fade-out area starts at the right edge of the opaque area (not at x = width)
+    val fadeX = rect.x + rect.width
     rect.width = 1
-    var alpha = 1f
-    for (x in w - LENGTH..<w) {
-      rect.x = x
-      alpha = maxOf(0f, alpha - DIFF)
+    for (j in 0..<LENGTH) {
+      rect.x = fadeX + j
+      val alpha = maxOf(0f, 1f - (j + 1) / LENGTH.toFloat())
       g2.composite = AlphaComposite.SrcOver.derive(alpha)
       g2.clip = rect
       super.paintComponent(g2)
@@ -64,7 +65,6 @@ private class FadeOutLabel(
 
   companion object {
     private const val LENGTH = 20
-    private const val DIFF = .05f
   }
 }
 
@@ -72,37 +72,39 @@ private class TextOverflowFadeLabel(
   text: String,
 ) : JLabel(text) {
   override fun paintComponent(g: Graphics) {
-    val i = insets
-    val w = width - i.left - i.right
-    val h = height - i.top - i.bottom
-    val rect = Rectangle(i.left, i.top, w - LENGTH, h)
-
+    val str = text
+    if (str.isNullOrEmpty()) {
+      // TextLayout throws IllegalArgumentException for an empty string
+      super.paintComponent(g)
+      return
+    }
     val g2 = g.create() as? Graphics2D ?: return
     g2.font = g.font
     g2.paint = foreground
 
-    val tl = TextLayout(text, font, g2.fontRenderContext)
-    val baseline = getBaseline(w, h).toFloat()
-    val fx = i.left.toFloat()
-
+    val tl = TextLayout(str, font, g2.fontRenderContext)
+    val baseline = getBaseline(width, height).toFloat()
+    val rect = SwingUtilities.calculateInnerArea(this, null)
+    rect.width -= LENGTH
+    val textX = rect.x.toFloat()
     g2.clip = rect
-    tl.draw(g2, fx, baseline)
+    tl.draw(g2, textX, baseline)
 
+    // The fade-out area starts at the right edge of the opaque area (not at x = width)
+    val fadeX = rect.x + rect.width
     rect.width = 1
-    var alpha = 1f
-    for (x in w - LENGTH..<w) {
-      rect.x = x
-      alpha = maxOf(0f, alpha - DIFF)
+    for (j in 0..<LENGTH) {
+      rect.x = fadeX + j
+      val alpha = maxOf(0f, 1f - (j + 1) / LENGTH.toFloat())
       g2.composite = AlphaComposite.SrcOver.derive(alpha)
       g2.clip = rect
-      tl.draw(g2, fx, baseline)
+      tl.draw(g2, textX, baseline)
     }
     g2.dispose()
   }
 
   companion object {
     private const val LENGTH = 20
-    private const val DIFF = .05f
   }
 }
 
@@ -116,25 +118,38 @@ private class FadingOutLabel(
     // super.paintComponent(g)
     val w = width
     val h = height
+    val str = text
+    if (w <= 0 || h <= 0 || str.isNullOrEmpty()) {
+      // BufferedImage requires a positive size and TextLayout a non-empty string
+      return
+    }
     if (buffer == null || dim.width != w || dim.height != h) {
       dim.setSize(w, h)
-      buffer = updateImage(dim)
+      buffer = updateImage(dim, str)
     }
     g.drawImage(buffer, 0, 0, this)
   }
 
-  private fun updateImage(d: Dimension): BufferedImage {
+  private fun updateImage(
+    d: Dimension,
+    str: String,
+  ): BufferedImage {
     val img = BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB)
     val g2 = img.createGraphics()
     g2.font = font
     g2.paint = foreground
-    val tl = TextLayout(text, font, g2.fontRenderContext)
+    val tl = TextLayout(str, font, g2.fontRenderContext)
     val baseline = getBaseline(d.width, d.height).toFloat()
-    tl.draw(g2, insets.left.toFloat(), baseline)
+    val i = insets
+    tl.draw(g2, i.left.toFloat(), baseline)
     g2.dispose()
 
-    val spx = maxOf(0, d.width - LENGTH)
-    for (x in 0..<LENGTH) {
+    // Fade out the LENGTH pixels at the right edge of the inner area,
+    // clamped to the image bounds so that a narrow label does not overflow
+    val innerRight = maxOf(0, d.width - i.right)
+    val spx = maxOf(0, innerRight - LENGTH)
+    val fadeWidth = innerRight - spx
+    for (x in 0..<fadeWidth) {
       val factor = 1.0 - x / LENGTH.toDouble()
       for (y in 0..<d.height) {
         val argb = img.getRGB(spx + x, y)
