@@ -7,13 +7,13 @@ fun createUI(): Component {
   val p1 = JPanel(FlowLayout(FlowLayout.LEFT, 10, 10))
   val p2 = ScrollableWrapPanel(ScrollableWrapLayout(FlowLayout.LEFT, 10, 10))
   return JPanel(GridLayout(2, 1)).also {
-    it.add(makePanel(p1))
-    it.add(makePanel(p2))
+    it.add(createPanel(p1))
+    it.add(createPanel(p2))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makePanel(box: JPanel): Component {
+private fun createPanel(box: JPanel): Component {
   listOf(
     ListItem("red", ColorIcon(Color.RED)),
     ListItem("green", ColorIcon(Color.GREEN)),
@@ -67,52 +67,88 @@ private class ScrollableWrapPanel(
 
 private class ScrollableWrapLayout(
   align: Int,
-  horGap: Int,
-  verGap: Int,
-) : FlowLayout(align, horGap, verGap) {
-  private val fixedHorGap = horGap
+  hgap: Int,
+  vgap: Int,
+) : FlowLayout(align, hgap, vgap) {
+  private val minHorizontalGap = hgap
 
-  private fun getPreferredHorizontalGap(target: Container): Int {
+  // Assuming all child components have the same preferred size, divide the
+  // remaining space of the first row evenly among the n + 1 gaps
+  // (including the left and right margins) of the n components in the row.
+  private fun getPreferredHorizontalGap(
+    target: Container,
+    width: Int,
+  ): Int {
     val insets = target.insets
+    val availableWidth = width - insets.left - insets.right
+    var usedWidth = minHorizontalGap
     var columns = 0
-    var width = target.width
-    if (target.parent is JViewport) {
-      width = target.parent.bounds.width
-    }
-    width -= insets.left + insets.right + fixedHorGap * 2
-    for (i in 0..<target.componentCount) {
-      val m = target.getComponent(i)
-      if (m.isVisible) {
-        val d = m.preferredSize
-        if (width - d.width - fixedHorGap < 0) {
-          columns = i
+    // If all components fit in a single row, keep the minimum gap
+    var gap = minHorizontalGap
+    for (c in target.components) {
+      if (c.isVisible) {
+        val w = c.preferredSize.width
+        if (columns > 0 && usedWidth + w + minHorizontalGap > availableWidth) {
+          // The components wrap, so expand the gaps of the first row
+          val componentsWidth = usedWidth - minHorizontalGap * (columns + 1)
+          gap =
+            minHorizontalGap.coerceAtLeast(
+              (availableWidth - componentsWidth) / (columns + 1),
+            )
           break
         }
-        width -= d.width + fixedHorGap
+        usedWidth += w + minHorizontalGap
+        columns++
       }
     }
-    return fixedHorGap + if (columns == 0) 0 else width / columns
+    return gap
   }
 
   override fun layoutContainer(target: Container) {
-    hgap = getPreferredHorizontalGap(target)
+    hgap = getPreferredHorizontalGap(target, target.width)
     super.layoutContainer(target)
   }
 
   override fun preferredLayoutSize(target: Container): Dimension {
-    val dim = super.preferredLayoutSize(target)
     synchronized(target.treeLock) {
-      if (target.parent is JViewport) {
-        dim.width = target.parent.bounds.width
-        for (m in target.components) {
-          if (m.isVisible) {
-            val d = m.preferredSize
-            dim.height = dim.height.coerceAtLeast(d.height + m.y)
-          }
-        }
+      val parent = target.parent
+      return if (parent is JViewport) {
+        getWrappedLayoutSize(target, parent.width)
+      } else {
+        super.preferredLayoutSize(target)
       }
-      return dim
     }
+  }
+
+  // Calculate the wrapped height for the viewport width in the same way as
+  // FlowLayout#layoutContainer(...), instead of using the positions of the
+  // previous layout, which are stale after resizing.
+  private fun getWrappedLayoutSize(
+    target: Container,
+    width: Int,
+  ): Dimension {
+    val gap = getPreferredHorizontalGap(target, width)
+    val insets = target.insets
+    val maxWidth = width - insets.left - insets.right - gap * 2
+    var height = insets.top + insets.bottom + vgap
+    var x = 0
+    var rowHeight = 0
+    for (c in target.components) {
+      if (c.isVisible) {
+        val d = c.preferredSize
+        if (x > 0 && x + d.width > maxWidth) {
+          height += rowHeight + vgap
+          x = 0
+          rowHeight = 0
+        }
+        x += (if (x > 0) gap else 0) + d.width
+        rowHeight = rowHeight.coerceAtLeast(d.height)
+      }
+    }
+    if (rowHeight > 0) {
+      height += rowHeight + vgap
+    }
+    return Dimension(width, height)
   }
 }
 
