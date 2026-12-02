@@ -59,18 +59,19 @@ fun createUI(): Component {
         }
 
         override fun createPopup() = object : BasicComboPopup(comboBox) {
-          override fun createScroller() = object : JScrollPane(list) {
+          override fun createScroller() = object : JScrollPane(
+            list,
+            VERTICAL_SCROLLBAR_AS_NEEDED,
+            HORIZONTAL_SCROLLBAR_NEVER,
+          ) {
             override fun updateUI() {
               super.updateUI()
+              // Do not set the horizontal scroll bar to null:
+              // a second updateUI() call (e.g. Look and Feel change) would throw
+              // a NullPointerException. HORIZONTAL_SCROLLBAR_NEVER is enough to hide it.
               verticalScrollBar.setUI(WithoutArrowButtonScrollBarUI())
               horizontalScrollBar.setUI(WithoutArrowButtonScrollBarUI())
             }
-          }.also {
-            it.verticalScrollBarPolicy =
-              ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED
-            it.horizontalScrollBarPolicy =
-              ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
-            it.horizontalScrollBar = null
           }
         }
       }
@@ -92,6 +93,7 @@ fun createUI(): Component {
   p.add(combo)
 
   val tree = JTree()
+  // rowCount increases as rows are expanded, so re-evaluate it on each iteration
   var row = 0
   while (row < tree.rowCount) {
     tree.expandRow(row)
@@ -182,7 +184,7 @@ private class ComboRolloverHandler : MouseAdapter() {
 
 private class ArrowIcon(
   private val color: Color,
-  private val rollover: Color,
+  private val rolloverColor: Color,
 ) : Icon {
   override fun paintIcon(
     c: Component,
@@ -199,7 +201,7 @@ private class ArrowIcon(
         shift = 1
       } else {
         if (m.isRollover) {
-          g2.paint = rollover
+          g2.paint = rolloverColor
         }
       }
     }
@@ -251,8 +253,7 @@ private open class RoundedCornerBorder : AbstractBorder() {
     g2.dispose()
   }
 
-  override fun getBorderInsets(c: Component) = Insets(4, 8, 4, 8)
-
+  // AbstractBorder#getBorderInsets(Component) delegates to this method
   override fun getBorderInsets(c: Component, insets: Insets) = insets.also {
     it.set(4, 8, 4, 8)
   }
@@ -277,15 +278,13 @@ private class TopRoundedCornerBorder : RoundedCornerBorder() {
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
-    if (c is JPopupMenu) {
-      g2.clearRect(x, y, width, height)
-    }
     val dr = ARC * 2.0
     val dx = x.toDouble()
     val dy = y.toDouble()
     val dw = width.toDouble()
     val dh = height.toDouble()
     val round = Area(RoundRectangle2D.Double(dx, dy, dw - 1.0, dh - 1.0, dr, dr))
+    // Fill the bottom corners to make them square
     val b = round.bounds
     b.setBounds(b.x, b.y + ARC, b.width, b.height - ARC)
     round.add(Area(b))
@@ -317,6 +316,7 @@ private class BottomRoundedCornerBorder : RoundedCornerBorder() {
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
     val r = ARC.toDouble()
+    // Bezier control point offset that approximates a quarter circle: r * 0.5522
     val rr = r * 4.0 * (sqrt(2.0) - 1.0) / 3.0
     val w = width - 1.0
     val h = height - 1.0
@@ -335,6 +335,7 @@ private class BottomRoundedCornerBorder : RoundedCornerBorder() {
 
     g2.paint = c.foreground
     g2.draw(p)
+    // Erase the top edge so that the popup connects seamlessly to the combo box
     g2.paint = c.background
     g2.drawLine(x + 1, y, x + width - 2, y)
     g2.dispose()
