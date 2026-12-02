@@ -46,6 +46,7 @@ private class SelectWordCaret : DefaultCaret() {
     if (SwingUtilities.isLeftMouseButton(e) && !e.isConsumed && clickCount > 1) {
       val isDoubleClicked = clickCount == 2
       if (isDoubleClicked) {
+        // The word has already been selected by DefaultCaret#mousePressed(...)
         selectingMode = SelectingMode.WORD
         p0 = minOf(dot, mark)
         p1 = maxOf(dot, mark)
@@ -68,27 +69,15 @@ private class SelectWordCaret : DefaultCaret() {
   }
 
   override fun mouseDragged(e: MouseEvent) {
-    if (!e.isConsumed && SwingUtilities.isLeftMouseButton(e)) {
-      when (selectingMode) {
-        SelectingMode.WORD -> continuouslySelectWords(e)
-        SelectingMode.ROW -> continuouslySelectRows(e)
-        SelectingMode.CHAR -> super.mouseDragged(e)
-      }
-    } else {
-      super.mouseDragged(e)
-    }
-  }
+    val isLeftDrag = !e.isConsumed && SwingUtilities.isLeftMouseButton(e)
+    when {
+      isLeftDrag && selectingMode == SelectingMode.WORD -> continuouslySelectWords(e)
 
-  private fun getCaretPositionByLocation(
-    c: JTextComponent,
-    pt: Point,
-    biasRet: Array<Bias?>,
-  ): Int {
-    val pos = c.ui.viewToModel(c, pt, biasRet)
-    if (biasRet[0] == null) {
-      biasRet[0] = Bias.Forward
+      isLeftDrag && selectingMode == SelectingMode.ROW -> continuouslySelectRows(e)
+
+      // Fall back to the default character-by-character drag selection
+      else -> super.mouseDragged(e)
     }
-    return pos
   }
 
   private fun continuouslySelectWords(e: MouseEvent) {
@@ -97,19 +86,20 @@ private class SelectWordCaret : DefaultCaret() {
     val pos = getCaretPositionByLocation(c, e.point, biasRet)
     runCatching {
       when {
-        pos in p0..<p1 -> {
-          dot = p0
-          moveDot(p1, biasRet[0])
+        pos < p0 -> {
+          dot = p1
+          moveDot(Utilities.getWordStart(c, pos), biasRet[0])
         }
 
-        p1 < pos -> {
+        pos > p1 -> {
           dot = p0
           moveDot(Utilities.getWordEnd(c, pos), biasRet[0])
         }
 
-        p0 > pos -> {
-          dot = p1
-          moveDot(Utilities.getWordStart(c, pos), biasRet[0])
+        else -> {
+          // Restore the initially selected word when dragging back into it
+          dot = p0
+          moveDot(p1, biasRet[0])
         }
       }
     }.onFailure {
@@ -123,19 +113,20 @@ private class SelectWordCaret : DefaultCaret() {
     val pos = getCaretPositionByLocation(c, e.point, biasRet)
     runCatching {
       when {
-        pos in p0..<p1 -> {
-          dot = p0
-          moveDot(p1, biasRet[0])
+        pos < p0 -> {
+          dot = p1
+          moveDot(Utilities.getRowStart(c, pos), biasRet[0])
         }
 
-        p1 < pos -> {
+        pos > p1 -> {
           dot = p0
           moveDot(Utilities.getRowEnd(c, pos), biasRet[0])
         }
 
-        p0 > pos -> {
-          dot = p1
-          moveDot(Utilities.getRowStart(c, pos), biasRet[0])
+        else -> {
+          // Restore the initially selected row when dragging back into it
+          dot = p0
+          moveDot(p1, biasRet[0])
         }
       }
     }.onFailure {
@@ -154,6 +145,22 @@ private class SelectWordCaret : DefaultCaret() {
   }
 
   override fun hashCode() = Objects.hash(super.hashCode(), p0, p1)
+
+  companion object {
+    @Suppress("DEPRECATION")
+    private fun getCaretPositionByLocation(
+      c: JTextComponent,
+      pt: Point,
+      bias: Array<Bias?>,
+    ): Int {
+      val pos = c.ui.viewToModel(c, pt, bias)
+      // Java 9: val pos = c.ui.viewToModel2D(c, pt, bias)
+      if (bias[0] == null) {
+        bias[0] = Bias.Forward
+      }
+      return pos
+    }
+  }
 }
 
 fun main() {
