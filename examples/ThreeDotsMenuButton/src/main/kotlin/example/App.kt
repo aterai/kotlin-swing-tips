@@ -150,8 +150,9 @@ private class RolloverLayerUI : LayerUI<JScrollPane>() {
   // or null if no cell is highlighted
   private fun getHighlightBounds(list: JList<*>): Rectangle? {
     val r: Rectangle? = list.getCellBounds(rolloverIndex, rolloverIndex)
-    // The JList always tracks the viewport width (HORIZONTAL_SCROLLBAR_NEVER)
-    r?.width = list.width - button.preferredSize.width
+    // The JList can be wider than the viewport when its items are long
+    // (HORIZONTAL_SCROLLBAR_NEVER), so use the visible width instead of getWidth()
+    r?.width = list.visibleRect.width - button.preferredSize.width
     return r
   }
 
@@ -180,7 +181,7 @@ private class RolloverLayerUI : LayerUI<JScrollPane>() {
     // #30 ThreeDotsMenuButton: If you scroll too fast, multiple layers will be displayed
     val r: Rectangle? = list.getCellBounds(rolloverIndex, rolloverIndex)
     if (r != null) {
-      r.width = list.width
+      r.width = list.visibleRect.width
       r.grow(0, r.height)
       val prevBounds: Rectangle? = list.getCellBounds(prev, prev)
       list.repaint(if (prevBounds == null) r else r.union(prevBounds))
