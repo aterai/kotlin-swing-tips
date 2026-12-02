@@ -8,12 +8,23 @@ import javax.swing.event.PopupMenuEvent
 import javax.swing.event.PopupMenuListener
 
 fun createUI(): Component {
-  val p = JPanel(BorderLayout())
-  val mainMenuBar = makeMenuBar()
-  val button = makeHamburgerMenuButton(mainMenuBar, p)
+  val mainMenuBar = createMenuBar()
   val wrappingMenuBar = JMenuBar()
-  wrappingMenuBar.add(makeToolBar(button))
-  EventQueue.invokeLater { p.rootPane.jMenuBar = wrappingMenuBar }
+  val p = object : JPanel(BorderLayout()) {
+    override fun updateUI() {
+      super.updateUI()
+      // The JMenuBar that is not currently set on the JRootPane is outside the
+      // component tree, so SwingUtilities.updateComponentTreeUI(...) does not reach it.
+      // JRootPane#setJMenuBar(...) only calls JMenuBar#updateUI() and does not update
+      // its JMenus and their JPopupMenus, so update the detached JMenuBar here.
+      // Guard against null in case this is called from the JPanel constructor.
+      updateDetachedMenuBarUI(mainMenuBar)
+      updateDetachedMenuBarUI(wrappingMenuBar)
+    }
+  }
+  val button = createHamburgerMenuButton(mainMenuBar, p)
+  wrappingMenuBar.add(createToolBar(button))
+  EventQueue.invokeLater { switchMenuBar(p, wrappingMenuBar) }
 
   // Keep the JPopupMenu open when its top-level JMenu is pressed again
   val popupKeeper = object : MouseAdapter() {
@@ -30,7 +41,7 @@ fun createUI(): Component {
     override fun popupMenuWillBecomeInvisible(e: PopupMenuEvent) {
       EventQueue.invokeLater {
         if (MenuSelectionManager.defaultManager().selectedPath.isEmpty()) {
-          p.rootPane.jMenuBar = wrappingMenuBar
+          switchMenuBar(p, wrappingMenuBar)
         }
       }
     }
@@ -49,7 +60,22 @@ fun createUI(): Component {
   return p
 }
 
-private fun makeHamburgerMenuButton(menuBar: JMenuBar, p: JComponent): JButton {
+private fun updateDetachedMenuBarUI(menuBar: JMenuBar?) {
+  if (menuBar != null && menuBar.parent == null) {
+    SwingUtilities.updateComponentTreeUI(menuBar)
+  }
+}
+
+private fun switchMenuBar(c: JComponent, menuBar: JMenuBar) {
+  val rootPane = c.rootPane
+  rootPane.jMenuBar = menuBar
+  // JRootPane#setJMenuBar(...) only replaces the child component,
+  // so the layout must be revalidated to resize the new JMenuBar
+  rootPane.revalidate()
+  rootPane.repaint()
+}
+
+private fun createHamburgerMenuButton(menuBar: JMenuBar, p: JComponent): JButton {
   val button = object : JButton("Ξ") {
     override fun getPreferredSize(): Dimension {
       val d = super.getPreferredSize()
@@ -65,9 +91,7 @@ private fun makeHamburgerMenuButton(menuBar: JMenuBar, p: JComponent): JButton {
     }
   }
   button.addActionListener {
-    val root = p.rootPane
-    root.jMenuBar = menuBar
-    root.revalidate()
+    switchMenuBar(p, menuBar)
     EventQueue.invokeLater { menuBar.getMenu(0).doClick() }
   }
   button.setMnemonic('\\')
@@ -75,7 +99,7 @@ private fun makeHamburgerMenuButton(menuBar: JMenuBar, p: JComponent): JButton {
   return button
 }
 
-private fun makeToolBar(button: JButton): JToolBar {
+private fun createToolBar(button: JButton): JToolBar {
   val toolBar = JToolBar()
   toolBar.isFloatable = false
   toolBar.isOpaque = false
@@ -88,17 +112,17 @@ private fun makeToolBar(button: JButton): JToolBar {
   return toolBar
 }
 
-private fun makeMenuBar(): JMenuBar {
+private fun createMenuBar(): JMenuBar {
   val menuBar = JMenuBar()
-  menuBar.add(makeMenu("JMenu1"))
-  menuBar.add(makeMenu("JMenu2"))
-  menuBar.add(makeMenu("JMenu3"))
-  menuBar.add(makeMenu("JMenu4"))
-  menuBar.add(makeMenu("JMenu5"))
+  menuBar.add(createMenu("JMenu1"))
+  menuBar.add(createMenu("JMenu2"))
+  menuBar.add(createMenu("JMenu3"))
+  menuBar.add(createMenu("JMenu4"))
+  menuBar.add(createMenu("JMenu5"))
   return menuBar
 }
 
-private fun makeMenu(title: String): JMenu {
+private fun createMenu(title: String): JMenu {
   val menu = JMenu(title)
   menu.add("1")
   menu.add("22")
