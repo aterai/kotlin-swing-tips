@@ -17,12 +17,13 @@ import kotlin.math.sqrt
 private val BACKGROUND = Color.BLACK // RED
 private val FOREGROUND = Color.WHITE // YELLOW
 private val SELECTION_FOREGROUND = Color.CYAN
+private const val ARC = 12.0
 
 fun createUI(): Component {
   val combo0 = JComboBox(makeModel())
   val combo1 = JComboBox(makeModel())
   val combo2 = JComboBox(makeModel())
-  val box0 = makeBox0(combo0, combo1, combo2)
+  val windowsBox = makeWindowsBox(combo0, combo1, combo2)
 
   // UIManager.put("TitledBorder.titleColor", FOREGROUND)
   // UIManager.put("TitledBorder.border", BorderFactory.createEmptyBorder())
@@ -43,14 +44,12 @@ fun createUI(): Component {
 
   val combo00 = JComboBox(makeModel())
   val combo01 = JComboBox(makeModel())
-
-  UIManager.put("ComboBox.border", KamabokoBorder())
   val combo02 = JComboBox(makeModel())
-  val box1 = makeBox1(combo00, combo01, combo02)
+  val basicBox = makeBasicBox(combo00, combo01, combo02)
 
   val tabbedPane = JTabbedPane()
-  tabbedPane.addTab("Basic, Metal", makeTitledPanel(null, box1, BACKGROUND))
-  tabbedPane.addTab("Windows", makeTitledPanel(null, box0, null))
+  tabbedPane.addTab("Basic, Metal", makeTitledPanel(null, basicBox, BACKGROUND))
+  tabbedPane.addTab("Windows", makeTitledPanel(null, windowsBox, null))
 
   val check = JCheckBox("editable")
   check.addActionListener { e ->
@@ -73,7 +72,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeBox0(
+private fun makeWindowsBox(
   combo0: JComboBox<String>,
   combo1: JComboBox<String>,
   combo2: JComboBox<String>,
@@ -84,11 +83,8 @@ private fun makeBox0(
   if (combo2.ui is WindowsComboBoxUI) {
     combo2.setUI(object : WindowsComboBoxUI() {
       override fun createArrowButton(): JButton {
-        val b = JButton(ArrowIcon(Color.BLACK, Color.BLUE)) // .createArrowButton()
-        b.isContentAreaFilled = false
-        b.isFocusPainted = false
-        b.border = BorderFactory.createEmptyBorder()
-        return b
+        val icon = ArrowIcon(Color.BLACK, Color.BLUE)
+        return makeArrowButton(icon)
       }
     })
   }
@@ -101,25 +97,25 @@ private fun makeBox0(
   it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
 }
 
-private fun makeBox1(
+private fun makeBasicBox(
   combo00: JComboBox<String>,
   combo01: JComboBox<String>,
   combo02: JComboBox<String>,
 ) = Box.createVerticalBox().also {
+  // Clear the EmptyBorder set by WindowsComboBoxUI (XP style) so that
+  // installBorder() applies the ComboBox.border of UIManager
+  combo00.border = null
   combo00.setUI(MetalComboBoxUI())
+  combo01.border = null
   combo01.setUI(BasicComboBoxUI())
+  combo02.border = null
   combo02.setUI(object : BasicComboBoxUI() {
-    override fun createArrowButton(): JButton {
-      val b = JButton(ArrowIcon(BACKGROUND, FOREGROUND))
-      b.isContentAreaFilled = false
-      b.isFocusPainted = false
-      b.border = BorderFactory.createEmptyBorder()
-      return b
-    }
+    override fun createArrowButton() = makeArrowButton(ArrowIcon(BACKGROUND, FOREGROUND))
   })
 
   combo02.addMouseListener(ComboRolloverHandler())
 
+  // The first accessible child of a JComboBox is its ComboPopup
   (combo00.accessibleContext.getAccessibleChild(0) as? JComponent)?.border =
     BorderFactory.createMatteBorder(0, 1, 1, 1, FOREGROUND)
   (combo01.accessibleContext.getAccessibleChild(0) as? JComponent)?.border =
@@ -133,6 +129,12 @@ private fun makeBox1(
   it.add(Box.createVerticalStrut(10))
   it.add(makeTitledPanel("BasicComboBoxUI#createArrowButton():", combo02, BACKGROUND))
   it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
+}
+
+private fun makeArrowButton(icon: Icon) = JButton(icon).also {
+  it.isContentAreaFilled = false
+  it.isFocusPainted = false
+  it.border = BorderFactory.createEmptyBorder()
 }
 
 private fun makeTitledPanel(
@@ -189,7 +191,7 @@ private class ComboRolloverHandler : MouseAdapter() {
 
 private class ArrowIcon(
   private val color: Color,
-  private val rollover: Color,
+  private val rolloverColor: Color,
 ) : Icon {
   override fun paintIcon(
     c: Component,
@@ -205,9 +207,7 @@ private class ArrowIcon(
       if (m.isPressed) {
         shift = 1
       } else {
-        if (m.isRollover) {
-          g2.paint = rollover
-        }
+        g2.paint = if (m.isRollover) rolloverColor else color
       }
     }
     g2.translate(x, y + shift)
@@ -236,15 +236,11 @@ private open class RoundedCornerBorder : AbstractBorder() {
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
-    val r = 6 * 2.0
     val dx = x.toDouble()
     val dy = y.toDouble()
-    val dw = width.toDouble() - 1.0
-    val dh = height.toDouble() - 1.0
-
-    val round = Area(RoundRectangle2D.Double(dx, dy, dw, dh, r, r))
-
+    val round = Area(makeBorderShape(dx, dy, width - 1.0, height - 1.0))
     c.parent?.also {
+      // Fill the area outside the rounded shape with the parent background
       g2.paint = it.background
       val s = Rectangle2D.Double(dx, dy, width.toDouble(), height.toDouble())
       val corner = Area(s)
@@ -255,6 +251,13 @@ private open class RoundedCornerBorder : AbstractBorder() {
     g2.draw(round)
     g2.dispose()
   }
+
+  open fun makeBorderShape(
+    x: Double,
+    y: Double,
+    w: Double,
+    h: Double,
+  ): Shape = RoundRectangle2D.Double(x, y, w, h, ARC, ARC)
 
   override fun getBorderInsets(c: Component) = Insets(4, 8, 4, 8)
 
@@ -268,46 +271,24 @@ private open class RoundedCornerBorder : AbstractBorder() {
 }
 
 private class KamabokoBorder : RoundedCornerBorder() {
-  override fun paintBorder(
-    c: Component,
-    g: Graphics,
-    x: Int,
-    y: Int,
-    width: Int,
-    height: Int,
-  ) {
-    val g2 = g.create() as? Graphics2D ?: return
-    g2.setRenderingHint(
-      RenderingHints.KEY_ANTIALIASING,
-      RenderingHints.VALUE_ANTIALIAS_ON,
-    )
-    val r = 6.0
-    val rr = r * 4.0 * (sqrt(2.0) - 1.0) / 3.0
-    val dx = x.toDouble()
-    val dy = y.toDouble()
-    val dw = width.toDouble() - 1.0
-    val dh = height.toDouble() - 1.0
-
+  override fun makeBorderShape(
+    x: Double,
+    y: Double,
+    w: Double,
+    h: Double,
+  ): Shape {
+    val r = ARC / 2.0
+    // Control point offset to approximate a quarter circle with a cubic Bezier curve
+    val rr = r * 4.0 * (sqrt(2.0) - 1.0) / 3.0 // = r * .5522
     val p = Path2D.Double()
-    p.moveTo(dx, dy + dh)
-    p.lineTo(dx, dy + r)
-    p.curveTo(dx, dy + r - rr, dx + r - rr, dy, dx + r, dy)
-    p.lineTo(dx + dw - r, dy)
-    p.curveTo(dx + dw - r + rr, dy, dx + dw, dy + r - rr, dx + dw, dy + r)
-    p.lineTo(dx + dw, dy + dh)
+    p.moveTo(x, y + h)
+    p.lineTo(x, y + r)
+    p.curveTo(x, y + r - rr, x + r - rr, y, x + r, y)
+    p.lineTo(x + w - r, y)
+    p.curveTo(x + w - r + rr, y, x + w, y + r - rr, x + w, y + r)
+    p.lineTo(x + w, y + h)
     p.closePath()
-    val round = Area(p)
-    val parent = c.parent
-    if (parent != null) {
-      g2.paint = parent.background
-      val s = Rectangle2D.Double(dx, dy, width.toDouble(), height.toDouble())
-      val corner = Area(s)
-      corner.subtract(round)
-      g2.fill(corner)
-    }
-    g2.paint = c.foreground
-    g2.draw(round)
-    g2.dispose()
+    return p
   }
 }
 
