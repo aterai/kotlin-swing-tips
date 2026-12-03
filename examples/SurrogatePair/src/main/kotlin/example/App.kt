@@ -1,10 +1,8 @@
 package example
 
 import java.awt.*
-import java.io.BufferedInputStream
 import java.net.URL
 import java.nio.file.Files
-import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import javax.swing.*
 import javax.swing.text.html.HTMLEditorKit
@@ -36,11 +34,12 @@ fun createUI(): Component {
   // editor2.setText("(𦹀) (𦹀)\n(𠮟) (𠮟)")
 
   val p = JPanel(GridLayout(0, 1))
-  p.add(makeTitledPanel("Numeric character reference", editor1))
-  p.add(makeTitledPanel("Unicode escapes", editor2))
+  p.add(createTitledPanel("Numeric character reference", editor1))
+  p.add(createTitledPanel("Unicode escapes", editor2))
 
   val button = JButton("browse: SurrogatePair.html")
-  button.addActionListener { browseCacheFile(url) }
+  button.addActionListener { url?.also(::browseCacheFile) }
+  button.isEnabled = url != null && Desktop.isDesktopSupported()
 
   return JPanel(BorderLayout()).also {
     it.add(p)
@@ -49,26 +48,27 @@ fun createUI(): Component {
   }
 }
 
+// Read via URL#openStream() instead of Paths.get(url.toURI()),
+// which throws FileSystemNotFoundException if the resource is inside a jar file
 private fun read(editor: JEditorPane, url: URL) = runCatching {
-  Files.newBufferedReader(Paths.get(url.toURI())).use { editor.read(it, "html") }
+  url.openStream().reader(Charsets.UTF_8).use { editor.read(it, "html") }
 }.isSuccess
 
-private fun browseCacheFile(url: URL?) {
-  if (url != null && Desktop.isDesktopSupported()) {
-    runCatching {
-      BufferedInputStream(url.openStream()).use {
-        val path = Files.createTempFile("_tmp", ".html")
-        path.toFile().deleteOnExit()
-        Files.copy(it, path, StandardCopyOption.REPLACE_EXISTING)
-        Desktop.getDesktop().browse(path.toUri())
-      }
-    }.onFailure {
-      Toolkit.getDefaultToolkit().beep()
+private fun browseCacheFile(url: URL) {
+  // Copy the resource to a temporary file, since a browser cannot open a file inside a jar
+  runCatching {
+    url.openStream().use {
+      val path = Files.createTempFile("_tmp", ".html")
+      path.toFile().deleteOnExit()
+      Files.copy(it, path, StandardCopyOption.REPLACE_EXISTING)
+      Desktop.getDesktop().browse(path.toUri())
     }
+  }.onFailure {
+    Toolkit.getDefaultToolkit().beep()
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
