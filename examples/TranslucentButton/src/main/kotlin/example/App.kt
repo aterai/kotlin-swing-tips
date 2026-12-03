@@ -105,13 +105,13 @@ fun createUI(): Component {
   val label = JLabel("JLabel", icon, SwingConstants.CENTER)
   label.foreground = Color.WHITE
   label.alignmentX = Component.CENTER_ALIGNMENT
-  val b = makeButton("")
-  b.alignmentX = Component.CENTER_ALIGNMENT
+  val button = makeButton("")
+  button.alignmentX = Component.CENTER_ALIGNMENT
   val p = JPanel()
   p.layout = OverlayLayout(p)
   p.isOpaque = false
   p.add(label)
-  p.add(b)
+  p.add(button)
   panel.add(p)
   panel.add(makeButton("? text"))
   panel.add(TranslucentButton("TranslucentButton", icon))
@@ -140,8 +140,6 @@ private class TranslucentButton(
   }
 
   override fun paintComponent(g: Graphics) {
-    val x = 0f
-    val y = 0f
     val w = width.toFloat()
     val h = height.toFloat()
     val g2 = g.create() as? Graphics2D ?: return
@@ -149,31 +147,32 @@ private class TranslucentButton(
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
-    val area = RoundRectangle2D.Float(x, y, w - 1f, h - 1f, R, R)
-    var ssc = TL
-    var bgc = BR
+    val area = RoundRectangle2D.Float(0f, 0f, w - 1f, h - 1f, ARC, ARC)
+    var startColor = DEFAULT_START
+    var endColor = DEFAULT_END
     val m = getModel()
     if (m.isPressed) {
-      ssc = SB
-      bgc = ST
+      // reversed rollover gradient
+      startColor = ROLLOVER_END
+      endColor = ROLLOVER_START
     } else if (m.isRollover) {
-      ssc = ST
-      bgc = SB
+      startColor = ROLLOVER_START
+      endColor = ROLLOVER_END
     }
-    g2.paint = GradientPaint(x, y, ssc, x, y + h, bgc, true)
+    g2.paint = GradientPaint(0f, 0f, startColor, 0f, h, endColor, true)
     g2.fill(area)
-    g2.paint = BR
+    g2.paint = DEFAULT_END
     g2.draw(area)
     g2.dispose()
     super.paintComponent(g)
   }
 
   companion object {
-    private val TL = Color(1f, 1f, 1f, .2f)
-    private val BR = Color(0f, 0f, 0f, .4f)
-    private val ST = Color(1f, 1f, 1f, .2f)
-    private val SB = Color(1f, 1f, 1f, .1f)
-    private const val R = 8f
+    private val DEFAULT_START = Color(1f, 1f, 1f, .2f)
+    private val DEFAULT_END = Color(0f, 0f, 0f, .4f)
+    private val ROLLOVER_START = Color(1f, 1f, 1f, .2f)
+    private val ROLLOVER_END = Color(1f, 1f, 1f, .1f)
+    private const val ARC = 8f
   }
 }
 
@@ -197,9 +196,9 @@ private class TranslucentButtonIcon(
     y: Int,
   ) {
     if (c is AbstractButton) {
-      // val i = c.insets
       val w = c.getWidth()
       val h = c.getHeight()
+      // Resize the icon to fill the button's content area (excluding insets)
       val r = SwingUtilities.calculateInnerArea(c, null)
       width = r.width
       height = r.height
@@ -208,22 +207,24 @@ private class TranslucentButtonIcon(
         RenderingHints.KEY_ANTIALIASING,
         RenderingHints.VALUE_ANTIALIAS_ON,
       )
-      val fx = (x - r.minX).toFloat()
-      val fy = (y - r.minY).toFloat()
-      val area = RoundRectangle2D.Float(fx, fy, w - 1f, h - 1f, R, R)
-      var ssc = TL
-      var bgc = BR
+      // Expand the painted area over the insets to cover the whole button
+      val ox = (x - r.minX).toFloat()
+      val oy = (y - r.minY).toFloat()
+      val area = RoundRectangle2D.Float(ox, oy, w - 1f, h - 1f, ARC, ARC)
+      var startColor = DEFAULT_START
+      var endColor = DEFAULT_END
       val m = c.model
       if (m.isPressed) {
-        ssc = SB
-        bgc = ST
+        // reversed rollover gradient
+        startColor = ROLLOVER_END
+        endColor = ROLLOVER_START
       } else if (m.isRollover) {
-        ssc = ST
-        bgc = SB
+        startColor = ROLLOVER_START
+        endColor = ROLLOVER_END
       }
-      g2.paint = GradientPaint(0f, 0f, ssc, 0f, h.toFloat(), bgc, true)
+      g2.paint = GradientPaint(ox, oy, startColor, ox, oy + h, endColor, true)
       g2.fill(area)
-      g2.paint = BR
+      g2.paint = DEFAULT_END
       g2.draw(area)
       g2.dispose()
     }
@@ -234,11 +235,11 @@ private class TranslucentButtonIcon(
   override fun getIconHeight() = height.coerceAtLeast(20)
 
   companion object {
-    private val TL = Color(1f, 1f, 1f, .2f)
-    private val BR = Color(0f, 0f, 0f, .4f)
-    private val ST = Color(1f, 1f, 1f, .2f)
-    private val SB = Color(1f, 1f, 1f, .1f)
-    private const val R = 8f
+    private val DEFAULT_START = Color(1f, 1f, 1f, .2f)
+    private val DEFAULT_END = Color(0f, 0f, 0f, .4f)
+    private val ROLLOVER_START = Color(1f, 1f, 1f, .2f)
+    private val ROLLOVER_END = Color(1f, 1f, 1f, .1f)
+    private const val ARC = 8f
   }
 }
 
