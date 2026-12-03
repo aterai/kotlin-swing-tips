@@ -1,33 +1,37 @@
 package example
 
 import java.awt.*
+import java.io.File
 import javax.swing.*
 
 fun createUI(): Component {
   val fileChooser = object : JFileChooser() {
     override fun approveSelection() {
-      val f = selectedFile
-      if (f.exists() && dialogType == SAVE_DIALOG) {
-        val path = f.absolutePath
-        val rv = JOptionPane.showConfirmDialog(
-          this,
-          "<html>$path already exists.<br>Do you want to replace it?",
-          "Save As",
-          JOptionPane.YES_NO_OPTION,
-        )
-        if (rv != JOptionPane.YES_OPTION) {
-          return
-        }
+      val file: File? = selectedFile
+      // Check the dialog type first to avoid an unnecessary file system access
+      val overwrite = dialogType == SAVE_DIALOG && file?.exists() == true
+      if (!overwrite || showConfirmDialog(file) == JOptionPane.YES_OPTION) {
+        super.approveSelection()
       }
-      super.approveSelection()
+    }
+
+    private fun showConfirmDialog(file: File?): Int {
+      val message = "<html>%s already exists.<br>Do you want to replace it?"
+        .format(file?.absolutePath)
+      return JOptionPane.showConfirmDialog(
+        this,
+        message,
+        "Save As",
+        JOptionPane.YES_NO_OPTION,
+      )
     }
   }
 
   val log = JTextArea()
   val button = JButton("Override JFileChooser#approveSelection()")
   button.addActionListener {
-    val ret = fileChooser.showSaveDialog(log.rootPane)
-    if (ret == JFileChooser.APPROVE_OPTION) {
+    val result = fileChooser.showSaveDialog(log.rootPane)
+    if (result == JFileChooser.APPROVE_OPTION) {
       log.append("${fileChooser.selectedFile}\n")
     }
   }
