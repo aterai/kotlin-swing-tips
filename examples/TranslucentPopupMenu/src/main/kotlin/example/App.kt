@@ -33,9 +33,11 @@ private class TranslucentPopupMenu : JPopupMenu() {
     }
   }
 
+  // JPopupMenu#addSeparator() calls add(Component), so the component must be
+  // actually added here, otherwise the separator is silently dropped.
   override fun add(c: Component): Component {
     (c as? JComponent)?.isOpaque = false
-    return c
+    return super.add(c)
   }
 
   override fun add(menuItem: JMenuItem): JMenuItem {
@@ -63,7 +65,7 @@ private class TranslucentPopupMenu : JPopupMenu() {
     g2.paint = POPUP_LEFT
     g2.fillRect(0, 0, LEFT_WIDTH, height)
     g2.paint = POPUP_BACK
-    g2.fillRect(LEFT_WIDTH, 0, width, height)
+    g2.fillRect(LEFT_WIDTH, 0, width - LEFT_WIDTH, height)
     g2.dispose()
   }
 
