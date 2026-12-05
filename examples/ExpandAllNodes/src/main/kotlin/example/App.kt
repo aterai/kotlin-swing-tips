@@ -12,12 +12,13 @@ fun visitAll(
   parent: TreePath,
   expand: Boolean,
 ) {
-  (parent.lastPathComponent as? TreeNode)?.also { node ->
-    node
-      .children()
-      .toList()
-      .filterIsInstance<TreeNode>()
-      .forEach { visitAll(tree, parent.pathByAddingChild(it), expand) }
+  val node = parent.lastPathComponent as? TreeNode ?: return
+  // A leaf node can be neither expanded nor collapsed, so stop the recursion here
+  if (node.isLeaf) {
+    return
+  }
+  for (i in 0..<node.childCount) {
+    visitAll(tree, parent.pathByAddingChild(node.getChildAt(i)), expand)
   }
   if (expand) {
     tree.expandPath(parent)
@@ -29,6 +30,7 @@ fun visitAll(
 // Expand or collapse a JTree - Real's Java How-to
 // https://www.rgagnon.com/javadetails/java-0210.html
 fun expandAll(tree: JTree) {
+  // rowCount increases as rows are expanded, so it must be re-evaluated on every iteration
   var row = 0
   while (row < tree.rowCount) {
     tree.expandRow(row)
@@ -37,41 +39,35 @@ fun expandAll(tree: JTree) {
 }
 
 fun collapseAll(tree: JTree) {
-  var row = tree.rowCount - 1
-  while (row >= 0) {
+  // Collapse from the bottom so that the indices of the remaining rows are not shifted
+  for (row in tree.rowCount - 1 downTo 0) {
     tree.collapseRow(row)
-    row--
   }
 }
+
+private fun getRootPath(tree: JTree) = TreePath(tree.model.root)
 
 fun createUI(): Component {
   val tree = JTree()
 
-  val button1 = JButton("expand A")
-  button1.addActionListener { expandAll(tree) }
+  val expandButtonA = JButton("expand A")
+  expandButtonA.addActionListener { expandAll(tree) }
 
-  val button2 = JButton("collapse A")
-  button2.addActionListener { collapseAll(tree) }
+  val collapseButtonA = JButton("collapse A")
+  collapseButtonA.addActionListener { collapseAll(tree) }
 
-  val button3 = JButton("expand B")
-  button3.addActionListener {
-    (tree.model.root as? TreeNode)?.also {
-      visitAll(tree, TreePath(it), true)
-    }
-  }
+  val expandButtonB = JButton("expand B")
+  expandButtonB.addActionListener { visitAll(tree, getRootPath(tree), true) }
 
-  val button4 = JButton("collapse B")
-  button4.addActionListener {
-    (tree.model.root as? TreeNode)?.also {
-      visitAll(tree, TreePath(it), false)
-    }
-  }
+  val collapseButtonB = JButton("collapse B")
+  collapseButtonB.addActionListener { visitAll(tree, getRootPath(tree), false) }
 
-  val p = JPanel(GridLayout(0, 1, 2, 2))
-  listOf(button1, button2, button3, button4).forEach { p.add(it) }
+  val buttons = JPanel(GridLayout(0, 1, 2, 2))
+  listOf(expandButtonA, collapseButtonA, expandButtonB, collapseButtonB)
+    .forEach { buttons.add(it) }
 
   val panel = JPanel(BorderLayout())
-  panel.add(p, BorderLayout.NORTH)
+  panel.add(buttons, BorderLayout.NORTH)
 
   return JPanel(BorderLayout()).also {
     it.add(panel, BorderLayout.EAST)
