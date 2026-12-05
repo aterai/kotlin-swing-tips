@@ -39,9 +39,9 @@ fun createUI(): Component {
     ) {
       val g2 = g.create() as? Graphics2D ?: return
       g2.paint = Color.WHITE
-      val area = Area(Rectangle(x, y, width, 16))
-      area.subtract(Area(SwingUtilities.calculateInnerArea(p3, null)))
-      g2.fill(area)
+      // The top inset includes the title height, so filling it paints
+      // only the top edge of the border, not the inner area
+      g2.fillRect(x, y, width, getBorderInsets(c).top)
       g2.dispose()
       super.paintBorder(c, g, x, y, width, height)
     }
@@ -49,15 +49,12 @@ fun createUI(): Component {
     override fun isBorderOpaque() = false
   }
 
-  val p = JPanel()
-  val p4 = makeLabelTitledBorderPanel("OverlayLayout + JLabel", p)
-
   return JPanel(GridLayout(0, 1, 5, 5)).also {
     it.add(init(JPanel(), "Default TitledBorder"))
     it.add(init(p1, "Transparent TitledBorder"))
     it.add(init(p2, "Paint TitledBorder background"))
     it.add(p3)
-    it.add(p4)
+    it.add(createLabelTitledBorderPanel("OverlayLayout + JLabel", JPanel()))
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
     it.preferredSize = Dimension(320, 240)
   }
@@ -73,7 +70,7 @@ private fun init(
   return c
 }
 
-fun makeLabelTitledBorderPanel(
+fun createLabelTitledBorderPanel(
   title: String,
   p: JPanel,
 ): JPanel {
