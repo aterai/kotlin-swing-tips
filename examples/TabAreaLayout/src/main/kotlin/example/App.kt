@@ -72,18 +72,7 @@ private fun makeOverlayTabbedPane(): Component {
 
     override fun getAlignmentY() = TOP_ALIGNMENT
   }
-  button.addActionListener { e ->
-    val b = e.source as? JButton ?: button
-    val p = b.location
-    val popup = JPopupMenu()
-    val selected = tabs.selectedIndex
-    for (i in 0..<tabs.tabCount) {
-      popup.add(makeRadioMenuItem(tabs, i, selected))
-    }
-    p.x += b.width - popup.preferredSize.width - 1
-    p.y += b.height
-    popup.show(b.parent, p.x, p.y)
-  }
+  button.addActionListener { showPopup(button, createTabListPopup(tabs)) }
   val box = Box.createHorizontalBox()
   box.alignmentX = Component.LEFT_ALIGNMENT
   box.add(Box.createHorizontalGlue())
@@ -96,17 +85,40 @@ private fun makeOverlayTabbedPane(): Component {
   return p
 }
 
-private fun makeRadioMenuItem(tabs: JTabbedPane, i: Int, selected: Int): JMenuItem {
-  val b = JRadioButtonMenuItem(tabs.getTitleAt(i), i == selected)
-  b.addActionListener { tabs.selectedIndex = i }
-  return b
+private fun createTabListPopup(tabs: JTabbedPane): JPopupMenu {
+  val popup = JPopupMenu()
+  val selected = tabs.selectedIndex
+  for (i in 0..<tabs.tabCount) {
+    popup.add(createRadioMenuItem(tabs, i, i == selected))
+  }
+  return popup
+}
+
+private fun createRadioMenuItem(
+  tabs: JTabbedPane,
+  index: Int,
+  selected: Boolean,
+): JMenuItem {
+  val item = JRadioButtonMenuItem(tabs.getTitleAt(index), selected)
+  item.addActionListener { tabs.selectedIndex = index }
+  return item
+}
+
+// Show the popup menu right-aligned just below the button
+private fun showPopup(
+  button: JButton,
+  popup: JPopupMenu,
+) {
+  val x = button.x + button.width - popup.preferredSize.width - 1
+  val y = button.y + button.height
+  popup.show(button.parent, x, y)
 }
 
 private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
   private val cardLayout = CardLayout()
   private val tabPanel = JPanel(FlowLayout(FlowLayout.LEADING, 0, 0))
   private val contentsPanel = JPanel(cardLayout)
-  private val hiddenTabs = object : JButton("⊽") {
+  private val hiddenTabsButton = object : JButton("⊽") {
     private var handler: MouseListener? = null
 
     override fun updateUI() {
@@ -162,22 +174,11 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
     border = BorderFactory.createEmptyBorder(1, 1, 1, 1)
     background = Color(16, 16, 16)
     tabPanel.inheritsPopupMenu = true
-    hiddenTabs.addActionListener { e ->
-      val b = e.source as? JButton ?: hiddenTabs
-      val p = b.location
-      val popup = JPopupMenu()
-      for (i in 0..<tabPanel.componentCount) {
-        val mi = makeRadioMenuItem(tabPanel, i)
-        if (mi != null) {
-          popup.add(mi)
-        }
-      }
-      p.x += b.width - popup.preferredSize.width - 1
-      p.y += b.height
-      popup.show(b.parent, p.x, p.y)
+    hiddenTabsButton.addActionListener {
+      showPopup(hiddenTabsButton, createHiddenTabsPopup())
     }
     val buttons = JPanel(GridBagLayout())
-    buttons.add(hiddenTabs)
+    buttons.add(hiddenTabsButton)
     val header = JPanel(BorderLayout())
     header.add(JLayer(tabArea, HorizontalScrollLayerUI()))
     header.add(buttons, BorderLayout.EAST)
@@ -185,26 +186,38 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
     add(contentsPanel)
   }
 
-  private fun makeRadioMenuItem(c: Container, i: Int): JMenuItem? {
-    val tab = c.getComponent(i)
-    val viewport = tabArea.viewport
-    val r = tab.bounds
-    if (tab !is JToggleButton || viewport.viewRect.contains(r)) {
-      return null
+  private fun createHiddenTabsPopup(): JPopupMenu {
+    val popup = JPopupMenu()
+    // The tab panel is the view of the viewport, so the tab bounds and
+    // the view rectangle share the same coordinate system
+    val viewRect = tabArea.viewport.viewRect
+    for (c in tabPanel.components) {
+      if (c is AbstractButton && !viewRect.contains(c.bounds)) {
+        popup.add(createHiddenTabMenuItem(c))
+      }
     }
+    return popup
+  }
+
+  private fun createHiddenTabMenuItem(tab: AbstractButton): JMenuItem {
     val title = (tab.getComponent(0) as? JLabel)?.text ?: ""
-    val mi = JRadioButtonMenuItem(title)
-    mi.addActionListener {
-      tab.isSelected = true
-      cardLayout.show(contentsPanel, title)
-      viewport.scrollRectToVisible(SwingUtilities.convertRectangle(c, r, viewport))
-    }
-    return mi
+    val item = JRadioButtonMenuItem(title)
+    item.addActionListener { selectTab(tab, title) }
+    return item
+  }
+
+  private fun selectTab(
+    tab: AbstractButton,
+    title: String,
+  ) {
+    tab.isSelected = true
+    cardLayout.show(contentsPanel, title)
+    tabPanel.scrollRectToVisible(tab.bounds)
   }
 
   override fun doLayout() {
     val m = tabArea.horizontalScrollBar.model
-    hiddenTabs.isVisible = m.maximum - m.extent > 0
+    hiddenTabsButton.isVisible = m.maximum - m.extent > 0
     super.doLayout()
   }
 
@@ -227,22 +240,11 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
     EventQueue.invokeLater { tab.isSelected = true }
     val label = JLabel(title, icon, SwingConstants.LEADING)
     label.foreground = Color.WHITE
-    label.icon = icon
     label.isOpaque = false
     val close = object : JButton(CloseTabIcon(Color(0xB0_B0_B0))) {
       override fun getPreferredSize() = Dimension(12, 12)
     }
-    close.addActionListener {
-      tabPanel.remove(tab)
-      contentsPanel.remove(comp)
-      val oneOrMore = tabPanel.componentCount > 1
-      if (oneOrMore) {
-        tabPanel.revalidate()
-        (tabPanel.getComponent(0) as? TabButton)?.isSelected = true
-        cardLayout.first(contentsPanel)
-      }
-      tabPanel.revalidate()
-    }
+    close.addActionListener { removeTab(tab, comp) }
     close.border = BorderFactory.createEmptyBorder()
     close.isFocusable = false
     close.isOpaque = false
@@ -252,6 +254,24 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
     tab.add(label)
     tab.add(close, BorderLayout.EAST)
     return tab
+  }
+
+  private fun removeTab(
+    tab: AbstractButton,
+    comp: Component,
+  ) {
+    val wasSelected = tab.isSelected
+    group.remove(tab)
+    tabPanel.remove(tab)
+    contentsPanel.remove(comp)
+    // If the selected tab was closed, select the first remaining tab
+    // (the last remaining tab must also be selected, hence "> 0")
+    if (wasSelected && tabPanel.componentCount > 0) {
+      (tabPanel.getComponent(0) as? AbstractButton)?.isSelected = true
+      cardLayout.first(contentsPanel)
+    }
+    tabPanel.revalidate()
+    tabPanel.repaint()
   }
 
   fun addTab(title: String, icon: Icon, comp: Component) {
@@ -283,8 +303,7 @@ private class TabButton : JToggleButton() {
 
   override fun updateUI() {
     super.updateUI()
-    // layout = BorderLayout()
-    border = BorderFactory.createEmptyBorder(2, 4, 4, 4)
+    border = emptyBorder
     isContentAreaFilled = false
     isFocusPainted = false
     isOpaque = true
@@ -388,14 +407,10 @@ private class OverlapScrollPaneLayout : ScrollPaneLayout() {
     if (parent is JScrollPane) {
       val availR = SwingUtilities.calculateInnerArea(parent, null)
       if (colHead != null && colHead.isVisible) {
-        val colHeadR = Rectangle(0, availR.y, 0, 0)
         val colHeadHeight = availR.height.coerceAtMost(colHead.preferredSize.height)
-        colHeadR.height = colHeadHeight
+        colHead.setBounds(availR.x, availR.y, availR.width, colHeadHeight)
         availR.y += colHeadHeight
         availR.height -= colHeadHeight
-        colHeadR.width = availR.width
-        colHeadR.x = availR.x
-        colHead.bounds = colHeadR
       }
       viewport?.bounds = availR
       vsb?.also {
