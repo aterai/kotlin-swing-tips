@@ -36,38 +36,35 @@ private class MagneticDesktopManager : DefaultDesktopManager() {
     x: Int,
     y: Int,
   ) {
-    val desktop = SwingUtilities.getAncestorOfClass(JDesktopPane::class.java, frame)
-    if (desktop is JDesktopPane) {
-      val w = desktop.size.width - frame.size.width - x
-      val s = desktop.size.height - frame.size.height - y
-      @Suppress("ComplexCondition")
-      if (isNear(x) || isNear(y) || isNear(w) || isNear(s)) {
-        super.dragFrame(frame, getX(x, w), getY(y, s))
-      } else {
-        super.dragFrame(frame, x, y)
-      }
+    val c = SwingUtilities.getAncestorOfClass(JDesktopPane::class.java, frame)
+    if (c is JDesktopPane) {
+      // the largest x and y at which the frame touches the right and bottom edges
+      val maxX = c.width - frame.width
+      val maxY = c.height - frame.height
+      super.dragFrame(frame, snap(x, maxX), snap(y, maxY))
+    } else {
+      super.dragFrame(frame, x, y)
     }
   }
 
-  private fun getX(
-    east: Int,
-    west: Int,
-  ) = if (east < west) {
-    if (isNear(east)) 0 else east
-  } else {
-    if (isNear(west)) west + east else east
+  // Snap the position to the nearer edge (0 or max) if the gap is small enough
+  private fun snap(
+    pos: Int,
+    max: Int,
+  ): Int {
+    val gap = max - pos
+    return if (pos < gap) {
+      if (isNear(pos)) 0 else pos
+    } else {
+      if (isNear(gap)) max else pos
+    }
   }
 
-  private fun getY(
-    north: Int,
-    south: Int,
-  ) = if (north < south) {
-    if (isNear(north)) 0 else north
-  } else {
-    if (isNear(south)) south + north else north
-  }
+  private fun isNear(gap: Int) = abs(gap) < SNAP_DISTANCE
 
-  private fun isNear(c: Int) = abs(c) < 10
+  companion object {
+    private const val SNAP_DISTANCE = 10
+  }
 }
 
 fun main() {
