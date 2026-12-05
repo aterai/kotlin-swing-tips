@@ -32,160 +32,148 @@ fun createUI(): Component {
 }
 
 private class WholeRowSelectableTreeUI : BasicTreeUI() {
-  @Suppress(
-    "LongMethod",
-    "ComplexMethod",
-    "NestedBlockDepth",
-    "CognitiveComplexMethod",
-    "CyclomaticComplexMethod",
-  )
   override fun paint(
     g: Graphics,
     c: JComponent,
   ) {
+    // @see javax/swing/plaf/synth/SynthTreeUI#paint(SynthContext ctx, Graphics g)
     val paintBounds = g.clipBounds
     val insets = tree.insets
     val initialPath = getClosestPathForLocation(tree, 0, paintBounds.y)
-    // var paintingEnum: Enumeration<*>? = treeState.getVisiblePathsFrom(initialPath)
-    var row = treeState.getRowForPath(initialPath)
-    val endY = paintBounds.y + paintBounds.height
-    val treeModel = tree.model
-    drawingCache.clear()
-    val visiblePathsFrom = treeState.getVisiblePathsFrom(initialPath)
-    if (initialPath != null && visiblePathsFrom != null) {
-      // First pass, draw the rows
-      var done = false
-      var isExpanded: Boolean
-      var hasBeenExpanded: Boolean
-      var isLeaf: Boolean
-      var bounds: Rectangle?
-      for (path in visiblePathsFrom) {
-        if (done) {
-          break
-        }
-        bounds = getPathBounds(tree, path)
-        if (path != null && bounds != null) {
-          isLeaf = treeModel.isLeaf(path.lastPathComponent)
-          if (isLeaf) {
-            hasBeenExpanded = false
-            isExpanded = false
-          } else {
-            isExpanded = treeState.getExpandedState(path)
-            hasBeenExpanded = tree.hasBeenExpanded(path)
-          }
-          paintRow(
-            g,
-            paintBounds,
-            insets,
-            bounds,
-            path,
-            row,
-            isExpanded,
-            hasBeenExpanded,
-            isLeaf,
-          )
-          if (bounds.y + bounds.height >= endY) {
-            done = true
-          }
-        } else {
-          done = true
-        }
-        row++
-      }
-
-      // Draw the connecting lines and controls.
-      // Find each parent and have them draw a line to their last child
-      // val rootVisible = tree.isRootVisible()
-      var parentPath = initialPath
-      parentPath = parentPath.parentPath
-      while (parentPath != null) {
-        paintVerticalPartOfLeg(g, paintBounds, insets, parentPath)
-        drawingCache[parentPath] = java.lang.Boolean.TRUE
-        parentPath = parentPath.parentPath
-      }
-      done = false
-      // paintingEnum = treeState.getVisiblePathsFrom(initialPath)
-      for (path in treeState.getVisiblePathsFrom(initialPath)) {
-        if (done) {
-          break
-        }
-        // path = paintingEnum.nextElement()
-        bounds = getPathBounds(tree, path)
-        if (path != null && bounds != null) {
-          isLeaf = treeModel.isLeaf(path.lastPathComponent)
-          if (isLeaf) {
-            hasBeenExpanded = false
-            isExpanded = false
-          } else {
-            isExpanded = treeState.getExpandedState(path)
-            hasBeenExpanded = tree.hasBeenExpanded(path)
-          }
-          // See if the vertical line to the parent has been drawn.
-          parentPath = path.parentPath
-          if (parentPath != null) {
-            if (drawingCache[parentPath] == null) {
-              paintVerticalPartOfLeg(g, paintBounds, insets, parentPath)
-              drawingCache[parentPath] = java.lang.Boolean.TRUE
-            }
-            paintHorizontalPartOfLeg(
-              g,
-              paintBounds,
-              insets,
-              bounds,
-              path,
-              row,
-              isExpanded,
-              hasBeenExpanded,
-              isLeaf,
-            )
-          } else if (tree.isRootVisible && row == 0) {
-            paintHorizontalPartOfLeg(
-              g,
-              paintBounds,
-              insets,
-              bounds,
-              path,
-              row,
-              isExpanded,
-              hasBeenExpanded,
-              isLeaf,
-            )
-          }
-          if (shouldPaintExpandControl(
-              path,
-              row,
-              isExpanded,
-              hasBeenExpanded,
-              isLeaf,
-            )
-          ) {
-            paintExpandControl(
-              g,
-              paintBounds,
-              insets,
-              bounds,
-              path,
-              row,
-              isExpanded,
-              hasBeenExpanded,
-              isLeaf,
-            )
-          }
-          if (bounds.y + bounds.height >= endY) {
-            done = true
-          }
-        } else {
-          done = true
-        }
-        row++
-      }
+    if (initialPath == null || treeState.getVisiblePathsFrom(initialPath) == null) {
+      paintDropLine(g)
+      return
     }
-    paintDropLine(g)
 
+    drawingCache.clear()
+
+    // Pass 1: Draw row contents (whole-row selection background and renderer)
+    forEachVisibleRow(paintBounds, initialPath) { bounds, path, row, expanded, beenExpanded, leaf ->
+      paintRow(g, paintBounds, insets, bounds, path, row, expanded, beenExpanded, leaf)
+    }
+
+    // Pass 2: Draw connecting lines and expand/collapse controls over the selection background
+    paintTreeStructure(g, paintBounds, insets, initialPath)
+
+    paintDropLine(g)
     rendererPane.removeAll()
     drawingCache.clear()
   }
 
+  /**
+   * Iterates over the visible rows that intersect the paint bounds, starting from initialPath.
+   */
+  private fun forEachVisibleRow(
+    paintBounds: Rectangle,
+    initialPath: TreePath,
+    visitor: RowVisitor,
+  ) {
+    val paintingEnum = treeState.getVisiblePathsFrom(initialPath) ?: return
+    var row = treeState.getRowForPath(initialPath)
+    val endY = paintBounds.y + paintBounds.height
+    val treeModel = tree.model
+    while (paintingEnum.hasMoreElements()) {
+      val path = paintingEnum.nextElement() ?: break
+      val bounds = getPathBounds(tree, path) ?: break
+      val isLeaf = treeModel.isLeaf(path.lastPathComponent)
+      val isExpanded = !isLeaf && treeState.getExpandedState(path)
+      val hasBeenExpanded = !isLeaf && tree.hasBeenExpanded(path)
+      visitor.visit(bounds, path, row, isExpanded, hasBeenExpanded, isLeaf)
+      if (bounds.y + bounds.height >= endY) {
+        break
+      }
+      row++
+    }
+  }
+
+  private fun paintTreeStructure(
+    g: Graphics,
+    paintBounds: Rectangle,
+    insets: Insets,
+    initialPath: TreePath,
+  ) {
+    // Draw the vertical lines of the ancestors of the first painted row and cache them
+    var parentPath = initialPath.parentPath
+    while (parentPath != null) {
+      paintVerticalPartOfLeg(g, paintBounds, insets, parentPath)
+      drawingCache[parentPath] = true
+      parentPath = parentPath.parentPath
+    }
+    forEachVisibleRow(paintBounds, initialPath) { bounds, path, row, expanded, beenExpanded, leaf ->
+      paintHorizontalLinesAndControls(
+        g,
+        paintBounds,
+        insets,
+        bounds,
+        path,
+        row,
+        expanded,
+        beenExpanded,
+        leaf,
+      )
+    }
+  }
+
+  @Suppress("LongParameterList")
+  private fun paintHorizontalLinesAndControls(
+    g: Graphics,
+    paintBounds: Rectangle,
+    insets: Insets,
+    bounds: Rectangle,
+    path: TreePath,
+    row: Int,
+    isExpanded: Boolean,
+    hasBeenExpanded: Boolean,
+    isLeaf: Boolean,
+  ) {
+    val parentPath = path.parentPath
+    if (parentPath != null) {
+      // Draw the vertical line of the parent only once
+      if (drawingCache[parentPath] == null) {
+        paintVerticalPartOfLeg(g, paintBounds, insets, parentPath)
+        drawingCache[parentPath] = true
+      }
+      paintHorizontalPartOfLeg(
+        g,
+        paintBounds,
+        insets,
+        bounds,
+        path,
+        row,
+        isExpanded,
+        hasBeenExpanded,
+        isLeaf,
+      )
+    } else if (tree.isRootVisible && row == 0) {
+      paintHorizontalPartOfLeg(
+        g,
+        paintBounds,
+        insets,
+        bounds,
+        path,
+        row,
+        isExpanded,
+        hasBeenExpanded,
+        isLeaf,
+      )
+    }
+
+    if (shouldPaintExpandControl(path, row, isExpanded, hasBeenExpanded, isLeaf)) {
+      paintExpandControl(
+        g,
+        paintBounds,
+        insets,
+        bounds,
+        path,
+        row,
+        isExpanded,
+        hasBeenExpanded,
+        isLeaf,
+      )
+    }
+  }
+
+  // @see javax/swing/plaf/basic/BasicTreeUI#paintRow(...)
   override fun paintRow(
     g: Graphics,
     clipBounds: Rectangle,
@@ -198,18 +186,17 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
     isLeaf: Boolean,
   ) {
     val isSelected = tree.isRowSelected(row)
+    val fullWidth = tree.width
 
-    // Don't paint the renderer if editing this row.
+    // While editing, only the row background is painted (the editor component paints itself)
     if (editingComponent != null && editingRow == row) {
       if (isSelected) {
-        val oldColor = g.color
-        g.color = Color.PINK
-        g.fillRect(0, bounds.y, tree.width, bounds.height)
-        g.color = oldColor
+        fillRowBackground(g, bounds, fullWidth, Color.PINK)
       }
       return
     }
-    val component = currentCellRenderer.getTreeCellRendererComponent(
+
+    val renderer = currentCellRenderer.getTreeCellRendererComponent(
       tree,
       path.lastPathComponent,
       isSelected,
@@ -218,15 +205,15 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
       row,
       false,
     )
+
+    // Draw the selection highlight across the full width of the row
     if (isSelected) {
-      val oldColor = g.color
-      g.color = getBackgroundSelectionColor(component)
-      g.fillRect(0, bounds.y, tree.width, bounds.height)
-      g.color = oldColor
+      fillRowBackground(g, bounds, fullWidth, getBackgroundSelectionColor(renderer))
     }
+
     rendererPane.paintComponent(
       g,
-      component,
+      renderer,
       tree,
       bounds.x,
       bounds.y,
@@ -234,11 +221,12 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
       bounds.height,
       true,
     )
-    val leadIndex = if (tree.hasFocus()) leadSelectionRow else -1
-    val hasFocus = leadIndex == row
-    if (hasFocus) {
-      g.color = UIManager.getColor("Tree.selectionBorderColor")
-      g.drawRect(0, bounds.y, tree.width - 1, bounds.height - 1)
+
+    // Draw the focus indicator border across the full width of the row
+    val borderColor = UIManager.getColor("Tree.selectionBorderColor")
+    if (borderColor != null && tree.hasFocus() && leadSelectionRow == row) {
+      g.color = borderColor
+      g.drawRect(0, bounds.y, fullWidth - 1, bounds.height - 1)
     }
   }
 
@@ -255,41 +243,80 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
       override fun mouseDragged(e: MouseEvent) {
         super.mouseDragged(convertMouseEvent(e))
       }
-
-      private fun convertMouseEvent(e: MouseEvent): MouseEvent {
-        val path = getClosestPathForLocation(tree, e.x, e.y)
-        val bounds = getPathBounds(tree, path)
-        val newX = bounds.centerX.toInt()
-        val isLeft = SwingUtilities.isLeftMouseButton(e)
-        val b1 = !tree.isEnabled || !isLeft || e.isConsumed
-        val b2 = path == null || isLocationInExpandControl(path, e.x, e.y)
-        bounds.x = 0
-        bounds.width = tree.width
-        return if (!b1 && !b2 && bounds.contains(e.point)) {
-          MouseEvent(
-            e.component,
-            e.id,
-            e.getWhen(),
-            e.modifiers or e.modifiersEx,
-            newX,
-            e.y,
-            e.clickCount,
-            e.isPopupTrigger,
-            e.button,
-          )
-        } else {
-          e
-        }
-      }
     }
   }
 
-  private fun getBackgroundSelectionColor(c: Component) =
-    if (c is DefaultTreeCellRenderer) {
-      c.backgroundSelectionColor
-    } else {
-      Color.LIGHT_GRAY
+  /**
+   * Converts mouse coordinates so that clicks outside the node label (but within the row)
+   * are treated as clicks on the node itself.
+   */
+  @Suppress("ReturnCount")
+  private fun convertMouseEvent(e: MouseEvent): MouseEvent {
+    if (!tree.isEnabled || !SwingUtilities.isLeftMouseButton(e) || e.isConsumed) {
+      return e
     }
+    val x = e.x
+    val y = e.y
+    val path = getClosestPathForLocation(tree, x, y)
+    if (path == null || isLocationInExpandControl(path, x, y)) {
+      return e
+    }
+    val bounds = getPathBounds(tree, path) ?: return e
+    // Clicks on the node itself or outside the row (e.g., below the last row) are not converted
+    val rowBounds = Rectangle(0, bounds.y, tree.width, bounds.height)
+    if (bounds.contains(x, y) || !rowBounds.contains(x, y)) {
+      return e
+    }
+    // Move the mouse x-coordinate to the center of the node bounds to trigger selection.
+    // Only extended modifiers are allowed in the MouseEvent constructor.
+    return MouseEvent(
+      e.component,
+      e.id,
+      e.getWhen(),
+      e.modifiersEx,
+      bounds.centerX.toInt(),
+      y,
+      e.clickCount,
+      e.isPopupTrigger,
+      e.button,
+    )
+  }
+
+  /**
+   * A callback invoked for each visible row painted by the tree.
+   */
+  private fun interface RowVisitor {
+    @Suppress("LongParameterList")
+    fun visit(
+      bounds: Rectangle,
+      path: TreePath,
+      row: Int,
+      isExpanded: Boolean,
+      hasBeenExpanded: Boolean,
+      isLeaf: Boolean,
+    )
+  }
+
+  companion object {
+    private fun fillRowBackground(
+      g: Graphics,
+      bounds: Rectangle,
+      width: Int,
+      color: Color,
+    ) {
+      val oldColor = g.color
+      g.color = color
+      g.fillRect(0, bounds.y, width, bounds.height)
+      g.color = oldColor
+    }
+
+    private fun getBackgroundSelectionColor(c: Component) =
+      if (c is DefaultTreeCellRenderer) {
+        c.backgroundSelectionColor
+      } else {
+        Color.LIGHT_GRAY
+      }
+  }
 }
 
 private object LookAndFeelUtils {
