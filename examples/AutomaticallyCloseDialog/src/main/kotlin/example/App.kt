@@ -1,21 +1,21 @@
 package example
 
 import java.awt.*
-import java.awt.event.ActionListener
 import java.awt.event.HierarchyEvent
 import java.awt.event.HierarchyListener
-import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.*
 import javax.swing.Timer
 
 fun createUI(): Component {
   val textArea = JTextArea()
-  val label = JLabel()
+  // Set the initial text so that the dialog is packed with the label's full size
+  val seconds = AutomaticallyCloseListener.SECONDS
+  val label = JLabel(AutomaticallyCloseListener.createMessage(seconds))
   label.addHierarchyListener(AutomaticallyCloseListener())
   val button = JButton("show")
   button.addActionListener {
     val ret = JOptionPane.showConfirmDialog(
-      label.rootPane,
+      button.rootPane,
       label,
       "Automatically close dialog",
       JOptionPane.OK_CANCEL_OPTION,
@@ -41,37 +41,43 @@ fun createUI(): Component {
 }
 
 private class AutomaticallyCloseListener : HierarchyListener {
-  private val atomicDown = AtomicInteger(SECONDS)
-  private val timer = Timer(1000, null)
-  private var listener: ActionListener? = null
+  private val timer = Timer(1000) { countDown() }
+
+  // javax.swing.Timer fires on the EDT, so a plain Int is enough (no AtomicInteger needed)
+  private var remaining = 0
+  private var label: JLabel? = null
 
   override fun hierarchyChanged(e: HierarchyEvent) {
-    if (e.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L) {
-      val l = e.component as? JLabel ?: return
-      if (l.isShowing) {
-        atomicDown.set(SECONDS)
-        l.text = "Closing in $SECONDS seconds"
-        timer.removeActionListener(listener)
-        listener = ActionListener {
-          val i = atomicDown.decrementAndGet()
-          l.text = "Closing in $i seconds"
-          if (i <= 0 && timer.isRunning) {
-            timer.stop()
-            (l.topLevelAncestor as? Window)?.dispose()
-          }
-        }
-        timer.addActionListener(listener)
-        timer.start()
+    val showingChanged = e.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L
+    val c = e.component
+    if (showingChanged && c is JLabel) {
+      if (c.isShowing) {
+        label = c
+        remaining = SECONDS
+        c.text = createMessage(remaining)
+        timer.restart()
       } else {
-        if (timer.isRunning) {
-          timer.stop()
-        }
+        // The dialog was closed (by the user or by dispose()) before the countdown ended
+        timer.stop()
       }
     }
   }
 
+  private fun countDown() {
+    val l = label ?: return
+    remaining--
+    l.text = createMessage(remaining)
+    if (remaining <= 0) {
+      timer.stop()
+      // Window#dispose() makes JOptionPane.showConfirmDialog(...) return CLOSED_OPTION
+      SwingUtilities.getWindowAncestor(l)?.dispose()
+    }
+  }
+
   companion object {
-    private const val SECONDS = 5
+    const val SECONDS = 5
+
+    fun createMessage(seconds: Int) = "Closing in $seconds seconds"
   }
 }
 
