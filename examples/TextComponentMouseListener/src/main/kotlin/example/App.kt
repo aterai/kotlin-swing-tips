@@ -1,22 +1,22 @@
 package example
 
 import java.awt.*
+import java.awt.event.ActionEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
-import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.*
 import javax.swing.Timer
 import javax.swing.text.DefaultEditorKit
 import javax.swing.text.JTextComponent
 
 fun createUI(): Component {
-  val textArea = makeTextArea()
+  val textArea = createTextArea()
   val handler = TextComponentMouseHandler(textArea)
   textArea.addMouseListener(handler)
   textArea.addMouseMotionListener(handler)
 
-  val c1 = makeTitledPanel("Default", makeTextArea())
-  val c2 = makeTitledPanel("MouseListener", textArea)
+  val c1 = createTitledPanel("Default", createTextArea())
+  val c2 = createTitledPanel("MouseListener", textArea)
   val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT, c1, c2)
   split.resizeWeight = .5
 
@@ -26,7 +26,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTextArea(): JTextComponent {
+private fun createTextArea(): JTextComponent {
   val txt = """
     AAA BBB CCC
     AAa bbb cCC aa1111111111111111 bb2 cc3
@@ -39,7 +39,7 @@ private fun makeTextArea(): JTextComponent {
   return textArea
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
@@ -52,30 +52,32 @@ private fun makeTitledPanel(
 private class TextComponentMouseHandler(
   textArea: JTextComponent,
 ) : MouseAdapter() {
-  private val count = AtomicInteger(0)
   private val holdTimer = Timer(1000, null)
-  private val list = listOf(
-    DefaultEditorKit.selectWordAction,
-    DefaultEditorKit.selectLineAction,
-    DefaultEditorKit.selectParagraphAction,
-    DefaultEditorKit.selectAllAction,
-  )
+
+  // Only accessed on the EDT (mouse events and Swing Timer), so no synchronization is needed
+  private var selectionLevel = 0
 
   init {
     holdTimer.initialDelay = 500
-    holdTimer.addActionListener { e ->
-      val timer = e.source as? Timer
-      if (timer != null && timer.isRunning) {
-        val i = count.getAndIncrement()
-        if (i < list.size) {
-          val cmd = list[i]
-          textArea.actionMap[cmd].actionPerformed(e)
-        } else {
-          timer.stop()
-          count.set(0)
-        }
-      }
+    holdTimer.addActionListener { expandSelection(textArea) }
+  }
+
+  private fun expandSelection(textArea: JTextComponent) {
+    if (selectionLevel < SELECT_ACTIONS.size) {
+      val cmd = SELECT_ACTIONS[selectionLevel]
+      selectionLevel++
+      // Use the text component as the event source so that TextAction#getTextComponent(...)
+      // does not fall back to the focused component
+      val ev = ActionEvent(textArea, ActionEvent.ACTION_PERFORMED, cmd)
+      textArea.actionMap[cmd].actionPerformed(ev)
+    } else {
+      stopHoldTimer()
     }
+  }
+
+  private fun stopHoldTimer() {
+    holdTimer.stop()
+    selectionLevel = 0
   }
 
   override fun mousePressed(e: MouseEvent) {
@@ -97,12 +99,20 @@ private class TextComponentMouseHandler(
   }
 
   override fun mouseReleased(e: MouseEvent) {
-    holdTimer.stop()
-    count.set(0)
+    stopHoldTimer()
   }
 
   override fun mouseDragged(e: MouseEvent) {
-    mouseReleased(e)
+    stopHoldTimer()
+  }
+
+  companion object {
+    private val SELECT_ACTIONS = listOf(
+      DefaultEditorKit.selectWordAction,
+      DefaultEditorKit.selectLineAction,
+      DefaultEditorKit.selectParagraphAction,
+      DefaultEditorKit.selectAllAction,
+    )
   }
 }
 
