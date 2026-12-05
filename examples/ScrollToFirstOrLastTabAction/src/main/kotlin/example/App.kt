@@ -28,28 +28,20 @@ private class ScrollTabsAction(
   private val tabbedPane: JTabbedPane,
   private val action: Action?,
 ) : AbstractAction() {
-  private val index: Int
-
-  init {
-    val name = action?.getValue(NAME)
-    val forward = "scrollTabsForwardAction"
-    index = if (name == forward) tabbedPane.tabCount - 1 else 0
-  }
+  private val forward = action?.getValue(NAME) == FORWARD
 
   override fun actionPerformed(e: ActionEvent) {
     if (action?.isEnabled == true) {
-      if (e.modifiers and ActionEvent.CTRL_MASK != 0) {
-        scrollTabAt(tabbedPane, index)
+      val isCtrlDown = e.modifiers and ActionEvent.CTRL_MASK != 0
+      val tabCount = tabbedPane.tabCount
+      if (isCtrlDown && tabCount > 0) {
+        // Resolve the last index at the time of the action,
+        // since tabs may have been added or removed after construction
+        scrollTabAt(tabbedPane, if (forward) tabCount - 1 else 0)
       } else {
-        action.actionPerformed(
-          ActionEvent(
-            tabbedPane,
-            ActionEvent.ACTION_PERFORMED,
-            null,
-            e.getWhen(),
-            e.modifiers,
-          ),
-        )
+        // The source of this event is already the JTabbedPane
+        // (see BasicTabbedPaneUI.ScrollableTabSupport#actionPerformed)
+        action.actionPerformed(e)
       }
     }
   }
@@ -58,20 +50,20 @@ private class ScrollTabsAction(
     tabbedPane: JTabbedPane,
     index: Int,
   ) {
-    var cmp: Component? = null
-    for (c in tabbedPane.components) {
-      if ("TabbedPane.scrollableViewport" == c.name) {
-        cmp = c
-        break
-      }
-    }
-    if (cmp is JViewport) {
-      val d = tabbedPane.size
-      val r = tabbedPane.getBoundsAt(index)
-      val gw = (d.width - r.width) / 2
-      r.grow(gw, 0)
-      cmp.scrollRectToVisible(r)
-    }
+    val viewport = tabbedPane.components
+      .filterIsInstance<JViewport>()
+      .firstOrNull { it.name == "TabbedPane.scrollableViewport" }
+      ?: return
+    val r = tabbedPane.getBoundsAt(index)
+    // Expand the tab bounds horizontally to the width of the JTabbedPane
+    // so that the target tab is scrolled as close to the center as possible
+    val gw = (tabbedPane.width - r.width) / 2
+    r.grow(gw, 0)
+    viewport.scrollRectToVisible(r)
+  }
+
+  companion object {
+    private const val FORWARD = "scrollTabsForwardAction"
   }
 }
 
