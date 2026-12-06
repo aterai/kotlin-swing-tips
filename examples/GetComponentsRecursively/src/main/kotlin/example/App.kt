@@ -7,36 +7,28 @@ import javax.swing.*
 fun createUI(): Component {
   val log = JTextArea()
 
-  val button1 = JButton("Default")
-  button1.addActionListener {
-    val chooser = JFileChooser()
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+  val defaultButton = JButton("Default")
+  defaultButton.addActionListener {
+    openFile(JFileChooser(), log)
   }
 
-  val button2 = JButton("Details View")
-  button2.addActionListener { e ->
+  val detailsButton = JButton("Details View")
+  detailsButton.addActionListener { e ->
     val chooser = JFileChooser()
-    val src = e.source
     val cmd = "viewTypeDetails"
-    val act = chooser.actionMap["viewTypeDetails"]
-    act?.actionPerformed(ActionEvent(src, ActionEvent.ACTION_PERFORMED, cmd))
+    val act = chooser.actionMap[cmd]
+    act?.actionPerformed(ActionEvent(e.source, ActionEvent.ACTION_PERFORMED, cmd))
     descendants(chooser)
       .filterIsInstance<JTable>()
       .firstOrNull()
       ?.autoResizeMode = JTable.AUTO_RESIZE_LAST_COLUMN
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+    openFile(chooser, log)
   }
 
   val p = JPanel()
   p.border = BorderFactory.createTitledBorder("JFileChooser")
-  p.add(button1)
-  p.add(button2)
+  p.add(defaultButton)
+  p.add(detailsButton)
 
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
@@ -45,6 +37,18 @@ fun createUI(): Component {
   }
 }
 
+private fun openFile(
+  chooser: JFileChooser,
+  log: JTextArea,
+) {
+  val result = chooser.showOpenDialog(log.rootPane)
+  if (result == JFileChooser.APPROVE_OPTION) {
+    log.text = chooser.selectedFile.absolutePath
+  }
+}
+
+// Only Container children are traversed; this is enough for Swing because
+// every JComponent is a Container.
 fun descendants(parent: Container): List<Component> = parent.components
   .filterIsInstance<Container>()
   .flatMap { listOf(it) + descendants(it) }
