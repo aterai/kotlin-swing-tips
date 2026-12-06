@@ -9,21 +9,21 @@ import javax.swing.*
 import javax.swing.event.AncestorEvent
 import javax.swing.event.AncestorListener
 
-private const val DUMMY = "Hello"
+private const val INITIAL_TEXT = "Hello"
 
 fun createUI(): Component {
   val log = JTextArea()
   val p = JPanel(GridLayout(2, 2, 5, 5))
-  val textField1 = JTextField(DUMMY)
-  p.add(makeTitledPanel("Default", makeButton(textField1, log)))
-  val textField2 = JTextField(DUMMY)
-  p.add(makeTitledPanel("WindowListener", makeButton2(textField2, log)))
-  val textField3 = JTextField(DUMMY)
+  val textField1 = JTextField(INITIAL_TEXT)
+  p.add(createTitledPanel("Default", createButton(textField1, log)))
+  val textField2 = JTextField(INITIAL_TEXT)
+  p.add(createTitledPanel("WindowListener", createWindowListenerButton(textField2, log)))
+  val textField3 = JTextField(INITIAL_TEXT)
   textField3.addHierarchyListener(FocusHierarchyListener())
-  p.add(makeTitledPanel("HierarchyListener", makeButton(textField3, log)))
-  val textField4 = JTextField(DUMMY)
+  p.add(createTitledPanel("HierarchyListener", createButton(textField3, log)))
+  val textField4 = JTextField(INITIAL_TEXT)
   textField4.addAncestorListener(FocusAncestorListener())
-  p.add(makeTitledPanel("AncestorListener", makeButton(textField4, log)))
+  p.add(createTitledPanel("AncestorListener", createButton(textField4, log)))
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
     it.add(JScrollPane(log))
@@ -32,28 +32,28 @@ fun createUI(): Component {
   }
 }
 
-private fun makeButton(
-  field: JTextField,
+private fun createButton(
+  textField: JTextField,
   textArea: JTextArea,
 ): JButton {
   val button = JButton("show")
   button.addActionListener {
-    val p = textArea.rootPane
-    val ret = JOptionPane.showConfirmDialog(
-      p,
-      field,
+    val parent = textArea.rootPane
+    val result = JOptionPane.showConfirmDialog(
+      parent,
+      textField,
       "Input Text",
       JOptionPane.OK_CANCEL_OPTION,
       JOptionPane.PLAIN_MESSAGE,
     )
-    if (ret == JOptionPane.OK_OPTION) {
-      textArea.text = field.text
+    if (result == JOptionPane.OK_OPTION) {
+      textArea.text = textField.text
     }
   }
   return button
 }
 
-private fun makeButton2(
+private fun createWindowListenerButton(
   textField: JTextField,
   textArea: JTextArea,
 ): JButton {
@@ -72,19 +72,15 @@ private fun makeButton2(
     }
     dialog.addWindowListener(wl)
     dialog.isVisible = true
-    val selectedValue = pane.value
-    var result = JOptionPane.CLOSED_OPTION
-    if (selectedValue is Int) {
-      result = selectedValue
-    }
-    if (result == JOptionPane.OK_OPTION) {
+    // getValue() returns null when the dialog is closed without pressing a button
+    if (pane.value == JOptionPane.OK_OPTION) {
       textArea.text = textField.text
     }
   }
   return button
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
