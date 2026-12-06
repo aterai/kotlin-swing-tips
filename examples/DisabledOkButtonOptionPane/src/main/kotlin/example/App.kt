@@ -9,8 +9,8 @@ import javax.swing.event.DocumentListener
 fun createUI(): Component {
   val log = JTextArea()
   val p = JPanel(GridLayout(1, 2, 5, 5))
-  p.add(makeTitledPanel("Default", makeButton1(log)))
-  p.add(makeTitledPanel("Disabled OK button", makeButton2(log)))
+  p.add(createTitledPanel("Default", createDefaultButton(log)))
+  p.add(createTitledPanel("Disabled OK button", createDisabledOkButton(log)))
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
     it.add(JScrollPane(log))
@@ -19,7 +19,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
@@ -29,30 +29,33 @@ private fun makeTitledPanel(
   return p
 }
 
-private fun makeButton1(log: JTextArea): JButton {
-  val field1 = JTextField()
-  val button1 = JButton("show")
-  button1.addActionListener {
-    val p1 = log.rootPane
+private fun createDefaultButton(log: JTextArea): JButton {
+  val field = JTextField()
+  val button = JButton("show")
+  button.addActionListener {
     val ret = JOptionPane.showConfirmDialog(
-      p1,
-      field1,
+      log.rootPane,
+      field,
       "Input text",
       JOptionPane.OK_CANCEL_OPTION,
       JOptionPane.PLAIN_MESSAGE,
     )
     if (ret == JOptionPane.OK_OPTION) {
-      log.text = field1.text
+      log.text = field.text
     }
   }
-  return button1
+  return button
 }
 
-private fun makeButton2(log: JTextArea): JButton {
-  val panel2 = JPanel(GridLayout(2, 1))
-  val field2 = JTextField()
-  val enabledBorder = field2.border
-  val i = enabledBorder.getBorderInsets(field2)
+private fun createDisabledOkButton(log: JTextArea): JButton {
+  val field = JTextField()
+  val label = JLabel(" ")
+  label.foreground = Color.RED
+  val panel = JPanel(GridLayout(2, 1))
+  panel.add(field)
+  panel.add(label)
+  val enabledBorder = field.border
+  val i = enabledBorder.getBorderInsets(field)
   val disabledBorder = BorderFactory.createCompoundBorder(
     BorderFactory.createLineBorder(Color.RED),
     BorderFactory.createEmptyBorder(
@@ -63,71 +66,55 @@ private fun makeButton2(log: JTextArea): JButton {
     ),
   )
   val disabledMessage = "Text is required to create ..."
-  val label2 = JLabel(" ")
-  label2.foreground = Color.RED
-  panel2.add(field2)
-  panel2.add(label2)
-  if (field2.text.isEmpty()) {
-    field2.border = disabledBorder
-    label2.text = disabledMessage
+  val verifier = {
+    val verified = field.text.isNotEmpty()
+    field.border = if (verified) enabledBorder else disabledBorder
+    label.text = if (verified) " " else disabledMessage
+    // The root pane is null until the field is added to the dialog
+    field.rootPane?.defaultButton?.isEnabled = verified
   }
-  field2.addHierarchyListener { e ->
+  verifier()
+  // The OK button becomes the default button when the dialog is created,
+  // so it can be disabled here every time the dialog is shown
+  field.addHierarchyListener { e ->
     val c = e.component
     val b = e.changeFlags and HierarchyEvent.SHOWING_CHANGED.toLong() != 0L
     if (b && c.isShowing) {
-      EventQueue.invokeLater { c.requestFocusInWindow() }
-    }
-  }
-  val dl2 = object : DocumentListener {
-    private fun update() {
-      val verified = field2.text.isNotEmpty()
-      val b = field2.rootPane.defaultButton
-      if (verified) {
-        b.isEnabled = true
-        field2.border = enabledBorder
-        label2.text = " "
-      } else {
-        b.isEnabled = false
-        field2.border = disabledBorder
-        label2.text = disabledMessage
+      EventQueue.invokeLater {
+        c.requestFocusInWindow()
+        verifier()
       }
     }
-
+  }
+  val dl = object : DocumentListener {
     override fun insertUpdate(e: DocumentEvent) {
-      update()
+      verifier()
     }
 
     override fun removeUpdate(e: DocumentEvent) {
-      update()
+      verifier()
     }
 
     override fun changedUpdate(e: DocumentEvent) {
-      update()
+      verifier()
     }
   }
-  field2.document.addDocumentListener(dl2)
+  field.document.addDocumentListener(dl)
 
-  val button2 = JButton("show")
-  button2.addActionListener {
-    val p2 = log.rootPane
-    EventQueue.invokeLater {
-      val b = field2.rootPane.defaultButton
-      if (b != null && field2.text.isEmpty()) {
-        b.isEnabled = false
-      }
-    }
+  val button = JButton("show")
+  button.addActionListener {
     val ret = JOptionPane.showConfirmDialog(
-      p2,
-      panel2,
+      log.rootPane,
+      panel,
       "Input text",
       JOptionPane.OK_CANCEL_OPTION,
       JOptionPane.PLAIN_MESSAGE,
     )
     if (ret == JOptionPane.OK_OPTION) {
-      log.text = field2.text
+      log.text = field.text
     }
   }
-  return button2
+  return button
 }
 
 fun main() {
