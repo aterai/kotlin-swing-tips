@@ -46,7 +46,8 @@ fun createUI(): Component {
           e.rejectDrop()
         }
       }.onFailure {
-        e.rejectDrop()
+        // The drop has already been accepted, so report the failure instead of rejecting it
+        e.dropComplete(false)
       }
     }
   }
@@ -59,10 +60,13 @@ fun createUI(): Component {
 }
 
 private class FileModel : DefaultTableModel() {
-  private var number = 0
+  private var nextNumber = 0
 
   fun addPath(path: Path) {
-    super.addRow(arrayOf(number++, path.fileName, path.toAbsolutePath()))
+    // Store String values to match getColumnClass(): the default RowSorter
+    // compares String columns with a Collator, which fails on Path objects
+    val name = path.fileName?.toString() ?: "null"
+    super.addRow(arrayOf<Any>(nextNumber++, name, path.toAbsolutePath().toString()))
   }
 
   override fun isCellEditable(
