@@ -8,70 +8,76 @@ import javax.swing.plaf.metal.MetalFileChooserUI
 val log = JTextArea()
 
 fun createUI(): Component {
-  val button1 = JButton("Metal")
-  button1.addActionListener {
-    val fileChooser = object : JFileChooser() {
-      override fun updateUI() {
-        super.updateUI()
-        setUI(EncodingFileChooserUI(this))
-        resetChoosableFileFilters()
-      }
-    }
-    val retValue = fileChooser.showSaveDialog(button1.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      (fileChooser.ui as? EncodingFileChooserUI)?.also {
-        val enc = "\nEncoding: ${it.combo.selectedItem}"
-        log.text = fileChooser.selectedFile.absolutePath + enc
-      }
-    }
+  val metalButton = JButton("Metal")
+  metalButton.addActionListener {
+    showSaveDialog(createEncodingFileChooser(), metalButton)
   }
 
-  val button2 = JButton("Alignment: Right")
-  button2.addActionListener {
-    val fileChooser = object : JFileChooser() {
-      override fun updateUI() {
-        super.updateUI()
-        val tmp = object : WindowsFileChooserUI(this) {
-          override fun installComponents(fc: JFileChooser) {
-            super.installComponents(fc)
-            SwingUtils
-              .descendants(bottomPanel)
-              .filterIsInstance<JLabel>()
-              .forEach {
-                it.alignmentX = Component.RIGHT_ALIGNMENT
-                it.horizontalAlignment = SwingConstants.RIGHT
-              }
-          }
-        }
-        setUI(tmp)
-        resetChoosableFileFilters()
-      }
-    }
-    val retValue = fileChooser.showSaveDialog(button2.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = fileChooser.selectedFile.absolutePath
-    }
+  val windowsButton = JButton("Alignment: Right")
+  windowsButton.addActionListener {
+    showSaveDialog(createWindowsFileChooser(), windowsButton)
   }
 
-  val button3 = JButton("Default")
-  button3.addActionListener {
-    val fileChooser = JFileChooser()
-    val retValue = fileChooser.showSaveDialog(button3.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = fileChooser.selectedFile.absolutePath
-    }
+  val defaultButton = JButton("Default")
+  defaultButton.addActionListener {
+    showSaveDialog(JFileChooser(), defaultButton)
   }
 
   val p = JPanel().also {
     it.border = BorderFactory.createTitledBorder("JFileChooser")
-    it.add(button1)
-    it.add(button2)
-    it.add(button3)
+    it.add(metalButton)
+    it.add(windowsButton)
+    it.add(defaultButton)
   }
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
     it.add(JScrollPane(log))
     it.preferredSize = Dimension(320, 240)
+  }
+}
+
+private fun showSaveDialog(
+  fileChooser: JFileChooser,
+  c: JComponent,
+) {
+  val retValue = fileChooser.showSaveDialog(c.rootPane)
+  if (retValue == JFileChooser.APPROVE_OPTION) {
+    val path = fileChooser.selectedFile.absolutePath
+    // Only the Metal-based chooser has an additional encoding selector
+    val ui = fileChooser.ui
+    log.text = if (ui is EncodingFileChooserUI) {
+      "$path\nEncoding: ${ui.combo.selectedItem}"
+    } else {
+      path
+    }
+  }
+}
+
+private fun createEncodingFileChooser() = object : JFileChooser() {
+  override fun updateUI() {
+    super.updateUI()
+    setUI(EncodingFileChooserUI(this))
+    resetChoosableFileFilters()
+  }
+}
+
+private fun createWindowsFileChooser() = object : JFileChooser() {
+  override fun updateUI() {
+    super.updateUI()
+    val tmp = object : WindowsFileChooserUI(this) {
+      override fun installComponents(fc: JFileChooser) {
+        super.installComponents(fc)
+        SwingUtils
+          .descendants(bottomPanel)
+          .filterIsInstance<JLabel>()
+          .forEach {
+            it.alignmentX = Component.RIGHT_ALIGNMENT
+            it.horizontalAlignment = SwingConstants.RIGHT
+          }
+      }
+    }
+    setUI(tmp)
+    resetChoosableFileFilters()
   }
 }
 
