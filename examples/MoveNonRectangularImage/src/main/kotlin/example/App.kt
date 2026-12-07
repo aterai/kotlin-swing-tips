@@ -11,14 +11,14 @@ fun createUI(): Component {
   val path = "example/duke.gif"
   val url = Thread.currentThread().contextClassLoader.getResource(path)
   val bi = url?.openStream()?.use(ImageIO::read) ?: makeMissingImage()
-  val icon = makeLabelIcon(bi)
-  icon.cursor = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
-  icon.size = icon.preferredSize
-  icon.setLocation(20, 20)
+  val label = createImageLabel(bi)
+  label.cursor = Cursor.getPredefinedCursor(Cursor.MOVE_CURSOR)
+  label.size = label.preferredSize
+  label.setLocation(20, 20)
 
   val desktop = JDesktopPane()
   desktop.isOpaque = false
-  desktop.add(icon)
+  desktop.add(label)
 
   return JPanel(BorderLayout()).also {
     it.add(desktop)
@@ -26,13 +26,14 @@ fun createUI(): Component {
   }
 }
 
-private fun makeLabelIcon(image: BufferedImage): JLabel {
+private fun createImageLabel(image: BufferedImage): JLabel {
   val handler = ComponentMoveHandler()
   return object : JLabel(ImageIcon(image)) {
+    // Only the opaque pixels of the image are treated as part of this label
     override fun contains(
       x: Int,
       y: Int,
-    ) = super.contains(x, y) && image.getRGB(x, y) shr 24 and 0xFF != 0
+    ) = super.contains(x, y) && isOpaquePixel(image, x, y)
 
     override fun updateUI() {
       removeMouseListener(handler)
@@ -42,6 +43,16 @@ private fun makeLabelIcon(image: BufferedImage): JLabel {
       addMouseMotionListener(handler)
     }
   }
+}
+
+private fun isOpaquePixel(
+  image: BufferedImage,
+  x: Int,
+  y: Int,
+): Boolean {
+  val inside = x < image.width && y < image.height
+  // The upper 8 bits of an ARGB pixel are its alpha value
+  return inside && image.getRGB(x, y) ushr 24 != 0
 }
 
 private fun makeMissingImage(): BufferedImage {
