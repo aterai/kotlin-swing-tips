@@ -12,13 +12,13 @@ fun createUI(): Component {
   val dp = JDesktopPane()
   val handler = TableRowTransferHandler()
   val f1 = JInternalFrame("11111111", true, true, true, true)
-  f1.add(JScrollPane(makeDragAndDropTable(handler)))
+  f1.add(JScrollPane(createDragAndDropTable(handler)))
   f1.isOpaque = false
   dp.add(f1, 1, 1)
   f1.setBounds(0, 0, 240, 160)
 
   val f2 = JInternalFrame("22222222", true, true, true, true)
-  f2.add(JScrollPane(makeDragAndDropTable(handler)))
+  f2.add(JScrollPane(createDragAndDropTable(handler)))
   dp.add(f2, 1, 0)
   f2.setBounds(50, 50, 240, 160)
   f2.isOpaque = false
@@ -31,7 +31,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeDragAndDropTable(handler: TransferHandler): JTable {
+private fun createDragAndDropTable(handler: TransferHandler): JTable {
   val columnNames = arrayOf("String", "Integer", "Boolean")
   val data = arrayOf<Array<Any>>(
     arrayOf("AAA", 12, true),
@@ -76,6 +76,7 @@ private class TableRowTransferHandler : TransferHandler() {
   override fun createTransferable(c: JComponent): Transferable? {
     c.rootPane.glassPane.isVisible = true
     source = c
+    selectedIndices.clear()
     val table = c as? JTable
     val model = table?.model as? DefaultTableModel ?: return null
     for (i in table.selectedRows) {
@@ -98,36 +99,30 @@ private class TableRowTransferHandler : TransferHandler() {
     }
   }
 
-  private fun getInternalFrame(c: Component?): JInternalFrame? {
-    val f = SwingUtilities.getAncestorOfClass(JInternalFrame::class.java, c)
-    return f as? JInternalFrame
-  }
+  private fun getInternalFrame(c: Component?) =
+    c?.let {
+      SwingUtilities.getAncestorOfClass(JInternalFrame::class.java, it)
+    } as? JInternalFrame
 
   private fun canDropTable(info: TransferSupport): Boolean {
     val c = info.component
     val p = SwingUtilities.getAncestorOfClass(JDesktopPane::class.java, c)
-    return c is JTable &&
-      p is JDesktopPane &&
-      (c == source || canDropTargetTable(info, p, c))
+    return c is JTable && p is JDesktopPane && isVisibleAtDropPoint(info, p, c)
   }
 
-  private fun canDropTargetTable(
+  // Even if the drop point is inside the target JTable, it may be hidden behind
+  // another JInternalFrame (e.g. the front frame that contains the drag source).
+  // Accept the drop only if the topmost JInternalFrame at that point owns the target.
+  private fun isVisibleAtDropPoint(
     info: TransferSupport,
     dp: JDesktopPane,
-    target: JTable,
+    target: Component,
   ): Boolean {
-    val sf = getInternalFrame(source)
-    val tf = getInternalFrame(target)
-    val isBack = dp.getIndexOf(tf) >= dp.getIndexOf(sf)
     val pt = SwingUtilities.convertPoint(target, info.dropLocation.dropPoint, dp)
-    return sf != null && tf != null && isBack && notIntersectionArea(sf, tf, pt)
+    val deepest = SwingUtilities.getDeepestComponentAt(dp, pt.x, pt.y)
+    val frame = getInternalFrame(target)
+    return frame != null && getInternalFrame(deepest) == frame
   }
-
-  private fun notIntersectionArea(
-    sf: JInternalFrame,
-    tf: JInternalFrame,
-    pt: Point,
-  ) = !sf.bounds.intersection(tf.bounds).contains(pt)
 
   override fun canImport(info: TransferSupport): Boolean {
     val isSupported = info.isDataFlavorSupported(FLAVOR) && canDropTable(info)
@@ -148,13 +143,13 @@ private class TableRowTransferHandler : TransferHandler() {
   override fun importData(info: TransferSupport): Boolean {
     val target = info.component as? JTable
     val model = target?.model as? DefaultTableModel ?: return false
-    val max = model.rowCount
+    val rowCount = model.rowCount
     var index = if (info.isDrop) {
       (info.dropLocation as? JTable.DropLocation)?.row ?: -1
     } else {
       target.selectedRow
     }
-    index = if (index in 0..<max) index else max
+    index = if (index in 0..<rowCount) index else rowCount
     addIndex = index
     val values = runCatching {
       info.transferable.getTransferData(FLAVOR) as? List<*>
@@ -184,6 +179,7 @@ private class TableRowTransferHandler : TransferHandler() {
     c.rootPane.glassPane.isVisible = false
     if (remove && selectedIndices.isNotEmpty()) {
       val selectedList = if (addCount > 0) {
+        // Rows moved within the same table: shift the original indices below the inserted rows
         selectedIndices.map { if (it >= addIndex) it + addCount else it }
       } else {
         selectedIndices.toList()
