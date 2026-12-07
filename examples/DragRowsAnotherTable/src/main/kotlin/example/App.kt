@@ -12,14 +12,14 @@ fun createUI() = JPanel(BorderLayout()).also {
   val p = JPanel(GridLayout(2, 1))
   val handler = TableRowTransferHandler()
   p.border = BorderFactory.createTitledBorder("Drag & Drop JTable")
-  p.add(JScrollPane(makeDragAndDropTable(handler)))
-  p.add(JScrollPane(makeDragAndDropTable(handler)))
+  p.add(JScrollPane(createDragAndDropTable(handler)))
+  p.add(JScrollPane(createDragAndDropTable(handler)))
   it.add(p)
   it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
   it.preferredSize = Dimension(320, 240)
 }
 
-private fun makeDragAndDropTable(handler: TransferHandler): JTable {
+private fun createDragAndDropTable(handler: TransferHandler): JTable {
   val columnNames = arrayOf("String", "Integer", "Boolean")
   val data = arrayOf<Array<Any>>(
     arrayOf("AAA", 12, true),
@@ -55,8 +55,8 @@ private fun makeDragAndDropTable(handler: TransferHandler): JTable {
 }
 
 private class TableRowTransferHandler : TransferHandler() {
-  private var source: JComponent? = null
-  private val selectedIndices = mutableListOf<Int>()
+  private var source: JComponent? = null // The JTable where the drag started
+  private var selectedIndices = IntArray(0)
   private var addIndex = -1 // Location where items were added
   private var addCount = 0 // Number of items added.
 
@@ -65,10 +65,8 @@ private class TableRowTransferHandler : TransferHandler() {
     source = c
     val table = c as? JTable
     val model = table?.model as? DefaultTableModel ?: return null
-    for (i in table.selectedRows) {
-      selectedIndices.add(i)
-    }
-    val transferredObjects = selectedIndices.map(model.dataVector::get).toList()
+    selectedIndices = table.selectedRows
+    val transferredObjects = selectedIndices.map(model.dataVector::get)
     return object : Transferable {
       override fun getTransferDataFlavors() = arrayOf(FLAVOR)
 
@@ -118,6 +116,9 @@ private class TableRowTransferHandler : TransferHandler() {
       target.selectionModel.addSelectionInterval(index, index)
       index += 1
     }
+    // The original rows need to be shifted only when they were dropped
+    // into the same JTable. When dropped into another JTable, addIndex
+    // refers to a row of the target, not the source.
     addCount = if (target == source && info.isDrop) values.size else 0
     target.requestFocusInWindow()
     return values.isNotEmpty()
@@ -136,19 +137,15 @@ private class TableRowTransferHandler : TransferHandler() {
     remove: Boolean,
   ) {
     c.rootPane.glassPane.isVisible = false
-    if (remove && selectedIndices.isNotEmpty()) {
-      val selectedList = if (addCount > 0) {
-        selectedIndices.map { if (it >= addIndex) it + addCount else it }
-      } else {
-        selectedIndices.toList()
-      }
-      ((c as? JTable)?.model as? DefaultTableModel)?.also { model ->
-        for (i in selectedList.indices.reversed()) {
-          model.removeRow(selectedList[i])
-        }
+    val model = (c as? JTable)?.model as? DefaultTableModel
+    if (remove && model != null) {
+      // Remove from the bottom so that the remaining indices stay valid.
+      // Rows at or after the drop location were shifted down by the inserted rows.
+      for (idx in selectedIndices.reversed()) {
+        model.removeRow(if (addCount > 0 && idx >= addIndex) idx + addCount else idx)
       }
     }
-    selectedIndices.clear()
+    selectedIndices = IntArray(0)
     addCount = 0
     addIndex = -1
   }
