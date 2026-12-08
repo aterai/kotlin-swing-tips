@@ -64,7 +64,25 @@ private fun updateListFiles(userObject: Any, model: DefaultListModel<File>) {
   }
 }
 
-private class FileSystemViewTree : JTree() {
+private fun createFileTreeModel(fileSystemView: FileSystemView): DefaultTreeModel {
+  val root = DefaultMutableTreeNode()
+  val treeModel = DefaultTreeModel(root)
+  fileSystemView.roots
+    .forEach { fileSystemRoot ->
+      val node = DefaultMutableTreeNode(fileSystemRoot)
+      root.add(node)
+      fileSystemView
+        .getFiles(fileSystemRoot, true)
+        .filter { it.isDirectory }
+        .map { DefaultMutableTreeNode(it) }
+        .forEach { node.add(it) }
+    }
+  return treeModel
+}
+
+// Create the model only once, not in updateUI() that is called on every Look&Feel change
+private class FileSystemViewTree :
+  JTree(createFileTreeModel(FileSystemView.getFileSystemView())) {
   private var rolloverRowIndex = -1
   private var rolloverHandler: MouseAdapter? = null
   private var fileSystemView: FileSystemView? = null
@@ -103,9 +121,7 @@ private class FileSystemViewTree : JTree() {
     UIManager.put("Tree.repaintWholeRow", true)
     super.updateUI()
     setUI(WholeRowSelectTreeUI())
-    fileSystemView = FileSystemView.getFileSystemView().also {
-      EventQueue.invokeLater { model = createFileTreeModel(it) }
-    }
+    fileSystemView = FileSystemView.getFileSystemView()
     val renderer = DefaultTreeCellRenderer()
     setCellRenderer { tree, value, selected, expanded, leaf, row, _ ->
       val c = renderer.getTreeCellRendererComponent(
@@ -120,7 +136,7 @@ private class FileSystemViewTree : JTree() {
       val rollover = row == rolloverRowIndex
       updateForeground(c, renderer.textSelectionColor, rollover)
       updateBackground(c, tree.background, selected, rollover)
-      updateIcon(c, value, selected)
+      updateIcon(c, value)
       c
     }
     isOpaque = false
@@ -132,10 +148,8 @@ private class FileSystemViewTree : JTree() {
   private fun updateIcon(
     c: Component,
     value: Any,
-    selected: Boolean,
   ) {
     if (value is DefaultMutableTreeNode && c is JLabel) {
-      c.isOpaque = !selected
       val file = value.userObject
       if (file is File) {
         c.icon = fileSystemView!!.getSystemIcon(file)
@@ -166,7 +180,8 @@ private class FileSystemViewTree : JTree() {
       rollover -> ROLLOVER_COLOR
       else -> color
     }
-    (c as? JComponent)?.isOpaque = true
+    // The selected rows are painted across the full width in paintComponent(...)
+    (c as? JComponent)?.isOpaque = !selected
   }
 
   fun updateRolloverIndex() {
@@ -184,12 +199,13 @@ private class FileSystemViewTree : JTree() {
 
   fun updateRolloverIndex(pt: Point) {
     val row = getRowForLocation(pt.x, pt.y)
-    val isPopupVisible = componentPopupMenu.isVisible
-    if (rolloverRowIndex != row && !isPopupVisible) {
+    if (rolloverRowIndex != row && !isComponentPopupMenuVisible()) {
       rolloverRowIndex = row
       repaint()
     }
   }
+
+  fun isComponentPopupMenuVisible() = componentPopupMenu?.isVisible == true
 
   private fun clearRollover() {
     rolloverRowIndex = -1
@@ -207,27 +223,10 @@ private class FileSystemViewTree : JTree() {
 
     override fun mouseExited(e: MouseEvent) {
       // Opening the JPopupMenu fires mouseExited, so keep the rollover row while it is visible
-      val isPopupVisible = componentPopupMenu.isVisible
-      if (!isPopupVisible) {
+      if (!isComponentPopupMenuVisible()) {
         clearRollover()
       }
     }
-  }
-
-  private fun createFileTreeModel(fileSystemView: FileSystemView): DefaultTreeModel {
-    val root = DefaultMutableTreeNode()
-    val treeModel = DefaultTreeModel(root)
-    fileSystemView.roots
-      .forEach { fileSystemRoot ->
-        val node = DefaultMutableTreeNode(fileSystemRoot)
-        root.add(node)
-        fileSystemView
-          .getFiles(fileSystemRoot, true)
-          .filter { it.isDirectory }
-          .map { DefaultMutableTreeNode(it) }
-          .forEach { node.add(it) }
-      }
-    return treeModel
   }
 
   companion object {
