@@ -13,14 +13,16 @@ private val area = JTextArea()
 private val statusPanel = JPanel(BorderLayout())
 private val runButton = JButton("run")
 private val cancelButton = JButton("cancel")
-private val bar = JProgressBar()
+private val progressBar = JProgressBar()
 private val loadingLabel = LoadingLabel()
 private var worker: SwingWorker<String, String>? = null
 
 private class AnimationTask : BackgroundTask() {
   override fun process(chunks: List<String>) {
-    if (area.isDisplayable && !isCancelled) {
-      chunks.forEach { appendText(it) }
+    if (area.isDisplayable) {
+      if (!isCancelled) {
+        chunks.forEach { appendText(it) }
+      }
     } else {
       cancel(true)
     }
@@ -47,9 +49,9 @@ private fun executeWorker() {
   cancelButton.isEnabled = true
   loadingLabel.startAnimation()
   statusPanel.isVisible = true
-  bar.isIndeterminate = true
+  progressBar.isIndeterminate = true
   worker = AnimationTask().also {
-    it.addPropertyChangeListener(ProgressListener(bar))
+    it.addPropertyChangeListener(ProgressListener(progressBar))
     it.execute()
   }
 }
@@ -69,6 +71,8 @@ private fun appendText(str: String?) {
 fun createUI(): Component {
   area.isEditable = false
   area.lineWrap = true
+  // Nothing to cancel until a task is started
+  cancelButton.isEnabled = false
   runButton.addActionListener { executeWorker() }
   cancelButton.addActionListener {
     worker?.takeUnless { it.isDone }?.cancel(true)
@@ -80,7 +84,7 @@ fun createUI(): Component {
   box.add(Box.createHorizontalStrut(2))
   box.add(cancelButton)
 
-  statusPanel.add(bar)
+  statusPanel.add(progressBar)
   statusPanel.isVisible = false
 
   return JPanel(BorderLayout(5, 5)).also {
@@ -101,10 +105,11 @@ open class BackgroundTask : SwingWorker<String, String>() {
     publish("Length Of Task: $lengthOfTask")
     publish("\n------------------------------\n")
     while (current < lengthOfTask && !isCancelled) {
+      current++
+      // Increment first so that the progress reaches 100 on the last step
       Thread.sleep(50)
       progress = 100 * current / lengthOfTask
       publish(".")
-      current++
     }
     return "Done"
   }
@@ -121,8 +126,7 @@ private class ProgressListener(
     val source = e.source
     if (!progressBar.isDisplayable && source is SwingWorker<*, *>) {
       source.cancel(true)
-    }
-    if ("progress" == e.propertyName) {
+    } else if ("progress" == e.propertyName) {
       progressBar.isIndeterminate = false
       progressBar.value = e.newValue as? Int ?: 0
     }
@@ -139,8 +143,8 @@ private class LoadingLabel : JLabel() {
   init {
     setIcon(icon)
     addHierarchyListener { e ->
-      val b = e.changeFlags and HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() != 0L
-      if (b && !e.component.isDisplayable) {
+      val changed = e.changeFlags and HierarchyEvent.DISPLAYABILITY_CHANGED.toLong() != 0L
+      if (changed && !e.component.isDisplayable) {
         animator.stop()
       }
     }
@@ -196,10 +200,11 @@ private class LoadingIcon : Icon {
     )
     g2.paint = ELLIPSE_COLOR
     val size = list.size.toFloat()
-    list.forEach {
-      val alpha = if (running) (list.indexOf(it) + 1) / size else .5f
+    // Use the index directly instead of List#indexOf(Object) to avoid an O(n^2) search
+    list.forEachIndexed { i, s ->
+      val alpha = if (running) (i + 1) / size else .5f
       g2.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, alpha)
-      g2.fill(it)
+      g2.fill(s)
     }
     g2.dispose()
   }
