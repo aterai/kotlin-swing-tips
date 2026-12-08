@@ -11,8 +11,11 @@ fun createUI(): Component {
   val path = url?.toString() ?: "html.missingImage"
   val icon = url?.let { ImageIcon(it) } ?: UIManager.getIcon(path)
   val title1 = "<html><img src='$path' />test"
-  val title2 = "<html><table cellpadding='0'><tr><td><img src='$path'></td><td>test"
+  val img = "<img src='$path' />"
+  val tr = "<tr><td>$img</td><td>test</td></tr>"
+  val title2 = "<html><table cellpadding='0'>$tr</table>"
 
+  // Leading spaces in the title make room for the icon painted at a fixed position
   val border3 = object : TitledBorder("  test") {
     override fun paintBorder(
       c: Component,
@@ -23,41 +26,45 @@ fun createUI(): Component {
       height: Int,
     ) {
       super.paintBorder(c, g, x, y, width, height)
-      icon.paintIcon(c, g, 5, 0)
+      icon.paintIcon(c, g, x + 5, y)
     }
   }
 
-  val label = JLabel("test")
-  label.icon = icon
+  val label = JLabel("test", icon, SwingConstants.LEADING)
   val titledBorderBorder = UIManager.getBorder("TitledBorder.border")
   val border4 = ComponentTitledBorder(label, titledBorderBorder)
 
   return JPanel(GridLayout(4, 1, 5, 5)).also {
-    it.add(makeComponent(title1, BorderFactory.createTitledBorder(title1)))
-    it.add(makeComponent(title2, BorderFactory.createTitledBorder(title2)))
-    it.add(makeComponent("TitledBorder#paintBorder(...)", border3))
-    it.add(makeComponent("ComponentTitledBorder", border4))
+    it.add(createComponent(title1, BorderFactory.createTitledBorder(title1)))
+    it.add(createComponent(title2, BorderFactory.createTitledBorder(title2)))
+    it.add(createComponent("TitledBorder#paintBorder(...)", border3))
+    it.add(createComponent("ComponentTitledBorder", border4))
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeComponent(
-  str: String,
+private fun createComponent(
+  text: String,
   border: Border,
 ): Component {
-  val c = JLabel()
-  c.border = border
-  c.putClientProperty("html.disable", true)
-  c.text = str
-  return c
+  val label = JLabel()
+  // Show the HTML title string as plain text
+  label.putClientProperty("html.disable", true)
+  label.text = text
+  // Set the border on a wrapper panel: since JDK-8349111 (JDK 11.0.28, 17.0.16, 21.0.8,
+  // 24.0.2, 25 and later), TitledBorder copies the "html.disable" client property
+  // of the bordered component to its title label
+  return JPanel(BorderLayout()).also {
+    it.border = border
+    it.add(label)
+  }
 }
 
 private class ComponentTitledBorder(
   private val comp: Component,
   private val border: Border,
-) : Border,
-  SwingConstants {
+) : Border {
   init {
     (comp as? JComponent)?.isOpaque = true
   }
@@ -75,20 +82,21 @@ private class ComponentTitledBorder(
     if (c is Container) {
       val borderInsets = border.getBorderInsets(c)
       val insets = getBorderInsets(c)
-      val temp = (insets.top - borderInsets.top) / 2
-      border.paintBorder(c, g, x, y + temp, width, height - temp)
+      // Center the inner border line vertically on the title component
+      val offsetY = (insets.top - borderInsets.top) / 2
+      border.paintBorder(c, g, x, y + offsetY, width, height - offsetY)
       val size = comp.preferredSize
-      val rect = Rectangle(OFFSET, 0, size.width, size.height)
+      val rect = Rectangle(x + OFFSET, y, size.width, size.height)
+      // SwingUtilities#paintComponent(...) also sets the bounds of the component
       SwingUtilities.paintComponent(g, comp, c, rect)
-      comp.bounds = rect
     }
   }
 
   override fun getBorderInsets(c: Component): Insets {
     val size = comp.preferredSize
-    val insets = border.getBorderInsets(c)
-    insets.top = insets.top.coerceAtLeast(size.height)
-    return insets
+    val i = border.getBorderInsets(c)
+    // Return a new Insets instead of modifying the one returned by the inner border
+    return Insets(i.top.coerceAtLeast(size.height), i.left, i.bottom, i.right)
   }
 
   companion object {
