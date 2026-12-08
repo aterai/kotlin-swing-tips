@@ -2,42 +2,49 @@ package example
 
 import java.awt.*
 import javax.swing.*
+import javax.swing.plaf.UIResource
 
-private val panel = JPanel()
+private val panel = JPanel(GridBagLayout())
 private val check = JCheckBox("color")
 
 fun createUI(): Component {
-  panel.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
-  check.addActionListener {
-    layoutComboBoxPanel(panel, initComboBoxes(check.isSelected))
-    panel.revalidate()
-  }
-  layoutComboBoxPanel(panel, initComboBoxes(check.isSelected))
+  panel.border = BorderFactory.createEmptyBorder(2, 5, 2, 5)
+  check.isOpaque = false
+  check.addActionListener { updateComboBoxes() }
+  updateComboBoxes()
 
-  val box = Box.createHorizontalBox()
-  box.add(check)
-  box.add(Box.createHorizontalGlue())
+  val menuBar = JMenuBar()
+  menuBar.add(LookAndFeelUtils.createLookAndFeelMenu())
+  menuBar.add(Box.createHorizontalStrut(2))
+  menuBar.add(check)
 
-  val mb = JMenuBar()
-  mb.add(LookAndFeelUtils.createLookAndFeelMenu())
+  val scroll = JScrollPane(panel)
+  scroll.border = BorderFactory.createEmptyBorder()
 
-  return JPanel(BorderLayout()).also {
-    EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
-    it.add(panel)
-    it.add(box, BorderLayout.SOUTH)
+  return object : JPanel(BorderLayout()) {
+    override fun updateUI() {
+      super.updateUI()
+      // Switching the LookAndFeel replaces the default editor (a UIResource) of
+      // each JComboBox, so the paddings set on the editors are lost.
+      // Recreate the JComboBoxes after the whole component tree has been updated.
+      EventQueue.invokeLater { updateComboBoxes() }
+    }
+  }.also {
+    EventQueue.invokeLater { it.rootPane.jMenuBar = menuBar }
+    it.add(scroll)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-fun layoutComboBoxPanel(
-  p2: JPanel,
+private fun updateComboBoxes() {
+  layoutComboBoxPanel(panel, initComboBoxes(check.isSelected))
+}
+
+private fun layoutComboBoxPanel(
+  p: JPanel,
   list: List<JComboBox<*>>,
 ) {
-  p2.removeAll()
-  p2.layout = GridBagLayout()
-  val inside = BorderFactory.createEmptyBorder(10, 5 + 2, 10, 10 + 2)
-  val outside = BorderFactory.createTitledBorder("JComboBox Padding Test")
-  p2.border = BorderFactory.createCompoundBorder(outside, inside)
+  p.removeAll()
   val c = GridBagConstraints()
   c.insets = Insets(5, 5, 5, 0)
   c.anchor = GridBagConstraints.LINE_END
@@ -45,27 +52,24 @@ fun layoutComboBoxPanel(
     c.gridx = 0
     c.weightx = 0.0
     c.fill = GridBagConstraints.NONE
-    p2.add(makeLabel(i), c)
+    p.add(createLabel(i), c)
     c.gridx = 1
     c.weightx = 1.0
     c.fill = GridBagConstraints.HORIZONTAL
-    p2.add(list[i], c)
+    p.add(list[i], c)
   }
-  p2.revalidate() // ??? JDK 1.7.0 Nimbus ???
+  p.revalidate()
+  p.repaint()
 }
 
-fun makeComboBoxes(count: Int): List<JComboBox<*>> {
-  val list = mutableListOf<JComboBox<*>>()
-  repeat(count) { list.add(makeComboBox()) }
-  return list
-}
+private fun createComboBoxes(count: Int) = List<JComboBox<*>>(count) { createComboBox() }
 
 private fun initComboBoxes(isColor: Boolean): List<JComboBox<*>> {
-  val list = makeComboBoxes(6)
+  val list = createComboBoxes(7)
 
   list[0].also {
     it.isEditable = false
-    it.toolTipText = "it.isEditable=false"
+    it.toolTipText = "cb.isEditable = false"
   }
 
   list[1].also { combo ->
@@ -75,7 +79,7 @@ private fun initComboBoxes(isColor: Boolean): List<JComboBox<*>> {
       val inside = getPaddingBorder(isColor)
       it.border = BorderFactory.createCompoundBorder(outside, inside)
     }
-    combo.toolTipText = "it.border=CompoundBorder(it.border,padding)"
+    combo.toolTipText = "ed.border = BorderFactory.createCompoundBorder(ed.border, pad)"
   }
 
   list[2].also { combo ->
@@ -83,25 +87,25 @@ private fun initComboBoxes(isColor: Boolean): List<JComboBox<*>> {
     (combo.editor.editorComponent as? JTextField)?.also {
       it.border = getPaddingBorder(isColor)
     }
-    combo.toolTipText = "it.border=padding"
+    combo.toolTipText = "ed.border = pad"
   }
 
   list[3].also { combo ->
     combo.isEditable = true
     (combo.editor.editorComponent as? JTextField)?.also {
-      val i = it.insets
-      it.margin = Insets(i.top, i.left + 5, i.bottom, i.right)
+      val insets = it.insets
+      it.margin = Insets(insets.top, insets.left + 5, insets.bottom, insets.right)
     }
-    combo.toolTipText = "val i=it.insets;it.margin=Insets(i.top,i.left+5,...)"
+    combo.toolTipText = "i = ed.insets; ed.margin = Insets(i.top, i.left + 5, ...)"
   }
 
   list[4].also { combo ->
     combo.isEditable = true
     (combo.editor.editorComponent as? JTextField)?.also {
-      val m = it.margin
-      it.margin = Insets(m.top, m.left + 5, m.bottom, m.right)
+      val margin = it.margin
+      it.margin = Insets(margin.top, margin.left + 5, margin.bottom, margin.right)
     }
-    combo.toolTipText = "val m=it.margin;it.margin=Insets(m.top,m.left+5,...)"
+    combo.toolTipText = "m = ed.margin; ed.margin = Insets(m.top, m.left + 5, ...)"
   }
 
   list[5].also {
@@ -109,7 +113,7 @@ private fun initComboBoxes(isColor: Boolean): List<JComboBox<*>> {
     val outside = it.border
     val inside = getPaddingBorder(isColor)
     it.border = BorderFactory.createCompoundBorder(outside, inside)
-    it.toolTipText = "it.border=CompoundBorder(it.border,padding)"
+    it.toolTipText = "cb.border = BorderFactory.createCompoundBorder(cb.border, pad)"
   }
 
   list[6].also {
@@ -117,7 +121,7 @@ private fun initComboBoxes(isColor: Boolean): List<JComboBox<*>> {
     val outside = getPaddingBorder(isColor)
     val inside = it.border
     it.border = BorderFactory.createCompoundBorder(outside, inside)
-    it.toolTipText = "it.border=BorderFactory.createCompoundBorder(it,it.border)"
+    it.toolTipText = "cb.border = BorderFactory.createCompoundBorder(pad, cb.border)"
   }
 
   if (isColor) {
@@ -138,7 +142,7 @@ private fun updateBackground(list: List<JComboBox<*>>) {
   }
 }
 
-private fun makeLabel(num: Int) = JLabel("$num:")
+private fun createLabel(num: Int) = JLabel("$num:")
 
 private fun getPaddingBorder(isColor: Boolean) = if (isColor) {
   BorderFactory.createMatteBorder(0, 5, 0, 0, Color(1f, .8f, .8f, .5f))
@@ -146,7 +150,7 @@ private fun getPaddingBorder(isColor: Boolean) = if (isColor) {
   BorderFactory.createEmptyBorder(0, 5, 0, 0)
 }
 
-private fun makeComboBox(): JComboBox<String> {
+private fun createComboBox(): JComboBox<String> {
   val model = DefaultComboBoxModel<String>().also {
     it.addElement("11111111111111111111111111111")
     it.addElement("222222222222")
@@ -156,6 +160,11 @@ private fun makeComboBox(): JComboBox<String> {
   }
   return object : JComboBox<String>(model) {
     override fun updateUI() {
+      // A border that is not a UIResource (e.g. a CompoundBorder wrapping
+      // the SynthBorder of NimbusLookAndFeel) is not replaced by the new UI.
+      if (border !is UIResource) {
+        border = null
+      }
       setRenderer(null)
       super.updateUI()
       val renderer = getRenderer()
