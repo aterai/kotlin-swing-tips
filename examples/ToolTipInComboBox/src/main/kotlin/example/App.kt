@@ -59,6 +59,8 @@ private class ToolTipLayerUI<V : JComboBox<*>> : LayerUI<V>() {
     e: MouseEvent,
     l: JLayer<out V>,
   ) {
+    // JComboBox#setToolTipText(...) also updates the ToolTipText of all child components
+    // (ArrowButton, editor, ...), see BasicComboBoxUI#updateToolTipTextForChildren()
     l.view.toolTipText = if (e.component is JButton) {
       "ArrowButton"
     } else {
