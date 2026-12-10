@@ -21,15 +21,18 @@ fun createUI(): Component {
 
   val textField5 = JTextField("TransferHandler#canImport(...): false")
   textField5.transferHandler = object : TransferHandler() {
-    override fun canImport(info: TransferSupport) = false
+    override fun canImport(support: TransferSupport) = false
   }
 
   EventQueue.invokeLater {
     (textField0.topLevelAncestor as? JFrame)?.also {
+      // Dummy handler to show that a drop on a child component reaches the JFrame
       it.transferHandler = object : TransferHandler() {
-        override fun canImport(info: TransferSupport) = true
+        override fun canImport(support: TransferSupport) = true
 
-        override fun importData(support: TransferSupport) = true
+        // Nothing is imported, so report a failure. If true were returned,
+        // a MOVE drop would remove the dragged text from its source component.
+        override fun importData(support: TransferSupport) = false
       }
     }
   }
