@@ -7,13 +7,13 @@ import javax.swing.event.MouseInputAdapter
 import javax.swing.plaf.LayerUI
 
 fun createUI(): Component {
-  val box1 = makeTestBox()
+  val box1 = createTestBox()
   box1.border = BorderFactory.createTitledBorder("DragScrollListener")
   val l = DragScrollListener()
   box1.addMouseListener(l)
   box1.addMouseMotionListener(l)
 
-  val box2 = makeTestBox()
+  val box2 = createTestBox()
   box2.border = BorderFactory.createTitledBorder("DragScrollLayerUI")
 
   return JPanel(GridLayout(1, 2, 5, 5)).also {
@@ -23,7 +23,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTestBox(): Box {
+private fun createTestBox(): Box {
   val tab1 = JTabbedPane()
   tab1.addTab("aaa", JLabel("11111111111"))
   tab1.addTab("bbb", JCheckBox("2222222222"))
@@ -54,36 +54,36 @@ private fun makeTestBox(): Box {
 }
 
 private class DragScrollListener : MouseInputAdapter() {
-  private val defCursor = Cursor.getDefaultCursor()
-  private val hndCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
-  private val pp = Point()
+  private val defaultCursor = Cursor.getDefaultCursor()
+  private val handCursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+  private val prevPt = Point()
 
   override fun mouseDragged(e: MouseEvent) {
     val c = e.component
     (SwingUtilities.getUnwrappedParent(c) as? JViewport)?.also {
       val cp = SwingUtilities.convertPoint(c, e.point, it)
-      val vp = it.viewPosition
-      vp.translate(pp.x - cp.x, pp.y - cp.y)
-      (c as? JComponent)?.scrollRectToVisible(Rectangle(vp, it.size))
-      pp.location = cp
+      val rect = it.viewRect
+      rect.translate(prevPt.x - cp.x, prevPt.y - cp.y)
+      (c as? JComponent)?.scrollRectToVisible(rect)
+      prevPt.location = cp
     }
   }
 
   override fun mousePressed(e: MouseEvent) {
     val c = e.component
-    c.cursor = hndCursor
+    c.cursor = handCursor
     (SwingUtilities.getUnwrappedParent(c) as? JViewport)?.also {
-      pp.location = SwingUtilities.convertPoint(c, e.point, it)
+      prevPt.location = SwingUtilities.convertPoint(c, e.point, it)
     }
   }
 
   override fun mouseReleased(e: MouseEvent) {
-    e.component.cursor = defCursor
+    e.component.cursor = defaultCursor
   }
 }
 
 private class DragScrollLayerUI : LayerUI<JScrollPane>() {
-  private val pp = Point()
+  private val prevPt = Point()
 
   override fun installUI(c: JComponent) {
     super.installUI(c)
@@ -103,11 +103,8 @@ private class DragScrollLayerUI : LayerUI<JScrollPane>() {
     l: JLayer<out JScrollPane>,
   ) {
     val c = e.component
-    if (c is JScrollBar || c is JSlider) {
-      return
-    }
-    if (e.id == MouseEvent.MOUSE_PRESSED) {
-      pp.location = SwingUtilities.convertPoint(c, e.point, l.view.viewport)
+    if (e.id == MouseEvent.MOUSE_PRESSED && !isKnobDraggable(c)) {
+      prevPt.location = SwingUtilities.convertPoint(c, e.point, l.view.viewport)
     }
   }
 
@@ -116,19 +113,21 @@ private class DragScrollLayerUI : LayerUI<JScrollPane>() {
     l: JLayer<out JScrollPane>,
   ) {
     val c = e.component
-    if (c is JScrollBar || c is JSlider) {
-      return
-    }
-    if (e.id == MouseEvent.MOUSE_DRAGGED) {
-      val viewPort = l.view.viewport
-      val cp = SwingUtilities.convertPoint(c, e.point, viewPort)
-      val vp = viewPort.viewPosition
-      vp.translate(pp.x - cp.x, pp.y - cp.y)
-      val r = Rectangle(vp, viewPort.size)
-      (viewPort.view as? JComponent)?.scrollRectToVisible(r)
-      pp.location = cp
+    if (e.id == MouseEvent.MOUSE_DRAGGED && !isKnobDraggable(c)) {
+      val viewport = l.view.viewport
+      // Use viewport coordinates because the view itself moves while dragging
+      val cp = SwingUtilities.convertPoint(c, e.point, viewport)
+      val rect = viewport.viewRect
+      rect.translate(prevPt.x - cp.x, prevPt.y - cp.y)
+      (viewport.view as? JComponent)?.scrollRectToVisible(rect)
+      prevPt.location = cp
     }
   }
+
+  // The arrow buttons are children of the JScrollBar, so check the ancestors too
+  private fun isKnobDraggable(c: Component) =
+    c is JSlider || c is JScrollBar ||
+      SwingUtilities.getAncestorOfClass(JScrollBar::class.java, c) != null
 }
 
 fun main() {
