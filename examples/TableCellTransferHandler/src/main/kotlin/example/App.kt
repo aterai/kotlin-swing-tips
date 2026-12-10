@@ -30,7 +30,8 @@ fun createUI(): Component {
   }
   val table = JTable(tableModel)
   table.cellSelectionEnabled = true
-  table.selectionModel.selectionMode = ListSelectionModel.SINGLE_SELECTION
+  // Restrict both the row and column selection so that only one cell can be dragged
+  table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
   table.transferHandler = handler
   table.dragEnabled = true
   table.fillsViewportHeight = true
@@ -82,28 +83,17 @@ fun createUI(): Component {
 }
 
 private class CellIconTransferHandler : TransferHandler() {
-  override fun createTransferable(c: JComponent): Transferable {
-    val data = (c as? JTable)
-      ?.takeIf {
-        val columnClass = it.getColumnClass(it.selectedColumn)
-        Icon::class.java.isAssignableFrom(columnClass)
-      }?.let {
-        it.getValueAt(it.selectedRow, it.selectedColumn)
-      }
-    return object : Transferable {
-      override fun getTransferDataFlavors() = arrayOf(ICON_FLAVOR)
+  override fun createTransferable(c: JComponent): Transferable? {
+    val icon = (c as? JTable)?.let { getSelectedValue(it) } as? Icon
+    // Returning null prevents a drag or copy from starting on a non-icon cell
+    return icon?.let { IconTransferable(it) }
+  }
 
-      override fun isDataFlavorSupported(flavor: DataFlavor) = ICON_FLAVOR == flavor
-
-      @Throws(UnsupportedFlavorException::class)
-      override fun getTransferData(flavor: DataFlavor): Any {
-        if (data != null && isDataFlavorSupported(flavor)) {
-          return data
-        } else {
-          throw UnsupportedFlavorException(flavor)
-        }
-      }
-    }
+  private fun getSelectedValue(table: JTable): Any? {
+    val row = table.selectedRow
+    val col = table.selectedColumn
+    // The row can be -1 while a column is still selected, e.g. after filtering
+    return if (row >= 0 && col >= 0) table.getValueAt(row, col) else null
   }
 
   override fun canImport(info: TransferSupport) =
@@ -111,20 +101,42 @@ private class CellIconTransferHandler : TransferHandler() {
 
   override fun getSourceActions(c: JComponent) = COPY
 
-  override fun importData(info: TransferSupport) = runCatching {
-    val icon = info.transferable.getTransferData(ICON_FLAVOR)
-    val model = (info.component as? JList<*>)?.model
-    if (icon is Icon && model is DefaultListModel<*>) {
-      @Suppress("UNCHECKED_CAST")
-      (model as? DefaultListModel<Icon>)?.addElement(icon)
-      true
-    } else {
-      false
+  override fun importData(info: TransferSupport): Boolean {
+    // The paste action calls importData directly without calling canImport
+    val list = info.component.takeIf { canImport(info) } as? JList<*>
+
+    @Suppress("UNCHECKED_CAST")
+    val model = list?.model as? DefaultListModel<Icon>
+    val icon = runCatching {
+      info.transferable.getTransferData(ICON_FLAVOR) as? Icon
+    }.getOrNull()
+    val importable = model != null && icon != null
+    if (importable) {
+      model.addElement(icon)
     }
-  }.isSuccess
+    return importable
+  }
 
   companion object {
     val ICON_FLAVOR = DataFlavor(Icon::class.java, "Icon")
+  }
+}
+
+private class IconTransferable(
+  private val icon: Icon,
+) : Transferable {
+  override fun getTransferDataFlavors() =
+    arrayOf(CellIconTransferHandler.ICON_FLAVOR)
+
+  override fun isDataFlavorSupported(flavor: DataFlavor) =
+    CellIconTransferHandler.ICON_FLAVOR == flavor
+
+  @Throws(UnsupportedFlavorException::class)
+  override fun getTransferData(flavor: DataFlavor): Any {
+    if (!isDataFlavorSupported(flavor)) {
+      throw UnsupportedFlavorException(flavor)
+    }
+    return icon
   }
 }
 
