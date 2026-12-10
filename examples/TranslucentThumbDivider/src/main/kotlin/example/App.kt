@@ -61,13 +61,14 @@ private fun createBeforeCanvas(source: Image) = object : JComponent() {
 private fun createAfterCanvas(destination: Image) = object : JComponent() {
   override fun paintComponent(g: Graphics) {
     super.paintComponent(g)
-    val c = SwingUtilities.getUnwrappedParent(this)
-    if (c is JComponent) {
+    val parent = SwingUtilities.getUnwrappedParent(this)
+    if (parent is JComponent) {
       val g2 = g.create() as? Graphics2D ?: return
       val iw = destination.getWidth(this)
       val ih = destination.getHeight(this)
-      g2.translate(-location.x + c.insets.left, 0)
-      val dim = c.size
+      // Shift the origin to the left edge of the JSplitPane so that both images overlap
+      g2.translate(-location.x + parent.insets.left, 0)
+      val dim = parent.size
       val x = (dim.width - iw) / 2
       val y = (dim.height - ih) / 2
       g2.drawImage(destination, x, y, iw, ih, this)
@@ -89,12 +90,12 @@ private fun createMissingImage(): BufferedImage {
 
 private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
   private val startPt = Point()
-  private val dc = Cursor.getDefaultCursor()
-  private val wc = Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR)
+  private val defaultCursor = Cursor.getDefaultCursor()
+  private val resizeCursor = Cursor.getPredefinedCursor(Cursor.W_RESIZE_CURSOR)
   private val thumb = Ellipse2D.Double()
   private var dividerLocation = 0
-  private var isDragging = false
-  private var isEnter = false
+  private var dragging = false
+  private var rollover = false
   private var dividerEnabled = false
 
   override fun installUI(c: JComponent) {
@@ -115,14 +116,14 @@ private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
     c: JComponent,
   ) {
     super.paint(g, c)
-    if ((isEnter || isDragging) && c is JLayer<*>) {
+    if ((rollover || dragging) && c is JLayer<*>) {
       updateThumbLocation(c.view, thumb)
       val g2 = g.create() as? Graphics2D ?: return
       g2.setRenderingHint(
         RenderingHints.KEY_ANTIALIASING,
         RenderingHints.VALUE_ANTIALIAS_ON,
       )
-      g2.paint = Color(255, 100, 100, 100)
+      g2.paint = THUMB_COLOR
       g2.fill(thumb)
       if (dividerEnabled) {
         paintDivider(g2)
@@ -148,17 +149,18 @@ private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
     triangle.moveTo(mx, cy - v)
     triangle.lineTo(mx - v, cy)
     triangle.lineTo(mx, cy + v)
-    triangle.lineTo(mx, cy - v)
     triangle.closePath()
     g2.fill(triangle)
 
+    // Mirror the line and the arrow to the opposite side by rotating
+    // 180 degrees around the center
     val at = AffineTransform.getQuadrantRotateInstance(2, cx, cy)
     g2.draw(at.createTransformedShape(line))
     g2.fill(at.createTransformedShape(triangle))
   }
 
-  fun setPaintDividerEnabled(flg: Boolean) {
-    this.dividerEnabled = flg
+  fun setPaintDividerEnabled(enabled: Boolean) {
+    this.dividerEnabled = enabled
   }
 
   override fun processMouseEvent(
@@ -167,9 +169,9 @@ private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
   ) {
     val splitPane = l.view
     when (e.id) {
-      MouseEvent.MOUSE_ENTERED -> isEnter = true
-      MouseEvent.MOUSE_EXITED -> isEnter = false
-      MouseEvent.MOUSE_RELEASED -> isDragging = false
+      MouseEvent.MOUSE_ENTERED -> rollover = true
+      MouseEvent.MOUSE_EXITED -> rollover = false
+      MouseEvent.MOUSE_RELEASED -> dragging = false
       MouseEvent.MOUSE_PRESSED -> mousePressed(e, splitPane)
     }
     splitPane.repaint()
@@ -182,8 +184,8 @@ private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
     val c = e.component
     if (isDraggable(splitPane, c)) {
       val pt = SwingUtilities.convertPoint(c, e.point, splitPane)
-      isDragging = thumb.contains(pt)
-      startPt.location = SwingUtilities.convertPoint(c, e.point, splitPane)
+      dragging = thumb.contains(pt)
+      startPt.location = pt
       dividerLocation = splitPane.dividerLocation
     }
   }
@@ -192,28 +194,32 @@ private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
     e: MouseEvent,
     l: JLayer<out JSplitPane>,
   ) {
-    val split = l.view
+    val splitPane = l.view
     val c = e.component
-    val p = e.point
+    // The thumb is in JSplitPane coordinates, so convert from the source component
+    val pt = SwingUtilities.convertPoint(c, e.point, splitPane)
     when (e.id) {
-      MouseEvent.MOUSE_MOVED -> split.cursor = if (thumb.contains(p)) wc else dc
+      MouseEvent.MOUSE_MOVED -> {
+        splitPane.cursor = if (thumb.contains(pt)) resizeCursor else defaultCursor
+      }
 
-      MouseEvent.MOUSE_DRAGGED -> if (isDragging && isDraggable(split, c)) {
-        val pt = SwingUtilities.convertPoint(c, p, split)
-        val d = if (split.orientation == JSplitPane.HORIZONTAL_SPLIT) {
-          pt.x - startPt.x
-        } else {
-          pt.y - startPt.y
+      MouseEvent.MOUSE_DRAGGED -> {
+        if (dragging && isDraggable(splitPane, c)) {
+          val delta = if (splitPane.orientation == JSplitPane.HORIZONTAL_SPLIT) {
+            pt.x - startPt.x
+          } else {
+            pt.y - startPt.y
+          }
+          splitPane.dividerLocation = maxOf(0, dividerLocation + delta)
         }
-        split.dividerLocation = maxOf(0, dividerLocation + d)
       }
     }
   }
 
   private fun isDraggable(
-    split: JSplitPane,
+    splitPane: JSplitPane,
     c: Component,
-  ) = split == c || split == SwingUtilities.getUnwrappedParent(c)
+  ) = splitPane == c || splitPane == SwingUtilities.getUnwrappedParent(c)
 
   private fun updateThumbLocation(c: Component, thumb: Ellipse2D) {
     val splitPane = c as? JSplitPane ?: return
@@ -227,6 +233,7 @@ private class DividerLocationDragLayerUI : LayerUI<JSplitPane>() {
 
   companion object {
     private const val R = 25.0
+    private val THUMB_COLOR = Color(255, 100, 100, 100)
   }
 }
 
