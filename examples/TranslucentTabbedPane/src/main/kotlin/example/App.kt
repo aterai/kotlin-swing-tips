@@ -21,9 +21,9 @@ fun createUI(): Component {
   UIManager.put("TabbedPane.selected", fgc)
   UIManager.put("TabbedPane.selectHighlight", fgc)
 
-  // UIManager.put("TabbedPane.borderHighlightColor", fgc) // Do not work
-  // Maybe "TabbedPane.borderHightlightColor" is a typo,
-  // but this is defined in MetalTabbedPaneUI
+  // UIManager.put("TabbedPane.borderHighlightColor", fgc) // does not work
+  // "TabbedPane.borderHightlightColor" is probably a typo,
+  // but it is the key actually used by MetalTabbedPaneUI
   UIManager.put("TabbedPane.borderHightlightColor", fgc)
   val tab1panel = JPanel()
   tab1panel.background = Color(0, 220, 220, 50)
@@ -43,10 +43,11 @@ fun createUI(): Component {
   val tabs = JTabbedPane()
   tabs.addTab("Tab 1", tab1panel)
   tabs.addTab("Tab 2", tab2panel)
-  tabs.addTab("Tab 3", makeAlphaContainer(tab3panel))
+  tabs.addTab("Tab 3", createAlphaContainer(tab3panel))
 
   val url = Thread.currentThread().contextClassLoader.getResource("example/test.png")
-  val img = url?.openStream()?.use(ImageIO::read) ?: makeMissingImage()
+  // ImageIO.read(...) may return null, so fall back to the missing image
+  val img = url?.openStream()?.use(ImageIO::read) ?: createMissingImage()
   // val img = ImageIcon(cl.getResource("example/test.png")).image
   val p = object : JPanel(BorderLayout()) {
     override fun paintComponent(g: Graphics) {
@@ -65,7 +66,7 @@ fun createUI(): Component {
   return p
 }
 
-private fun makeMissingImage(): Image {
+private fun createMissingImage(): Image {
   val missingIcon = MissingIcon()
   val w = missingIcon.iconWidth
   val h = missingIcon.iconHeight
@@ -76,7 +77,7 @@ private fun makeMissingImage(): Image {
   return bi
 }
 
-private fun makeAlphaContainer(component: JComponent): Container {
+private fun createAlphaContainer(component: JComponent): Container {
   val c = object : JPanel(BorderLayout()) {
     override fun isOpaque() = false
 
