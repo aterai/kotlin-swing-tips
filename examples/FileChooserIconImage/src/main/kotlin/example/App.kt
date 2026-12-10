@@ -14,14 +14,9 @@ fun createUI(): Component {
     fileChooser.showOpenDialog(button1.rootPane)
   }
 
-  val button2 = JButton("makeImage(16, Color.WHITE)")
+  val button2 = JButton("createImage(16, Color.WHITE)")
   button2.addActionListener {
-    val fileChooser = object : JFileChooser() {
-      override fun createDialog(parent: Component) =
-        super.createDialog(parent).also {
-          it.setIconImage(makeImage(16, Color.WHITE))
-        }
-    }
+    val fileChooser = createFileChooser(createImage(16, Color.WHITE))
     fileChooser.showOpenDialog(button2.rootPane)
   }
 
@@ -39,16 +34,25 @@ fun createUI(): Component {
 }
 
 private val IMAGE_LIST = listOf(
-  makeImage(16, Color.RED),
-  makeImage(18, Color.GREEN),
-  makeImage(20, Color.YELLOW),
-  makeImage(24, Color.PINK),
-  makeImage(32, Color.ORANGE),
-  makeImage(40, Color.CYAN),
-  makeImage(64, Color.MAGENTA),
+  createImage(16, Color.RED),
+  createImage(18, Color.GREEN),
+  createImage(20, Color.YELLOW),
+  createImage(24, Color.PINK),
+  createImage(32, Color.ORANGE),
+  createImage(40, Color.CYAN),
+  createImage(64, Color.MAGENTA),
 )
 
-fun makeImage(
+// There is no method to set the window icon of a JFileChooser directly,
+// so override createDialog(...) and set the icon on the JDialog it creates.
+private fun createFileChooser(icon: Image) = object : JFileChooser() {
+  override fun createDialog(parent: Component) =
+    super.createDialog(parent).also {
+      it.setIconImage(icon)
+    }
+}
+
+fun createImage(
   size: Int,
   color: Color,
 ): Image {
@@ -64,9 +68,10 @@ fun makeImage(
   val font = g2.font.deriveFont(AffineTransform.getScaleInstance(.8, 1.0))
   val s = TextLayout(size.toString(), font, frc).getOutline(null)
   g2.paint = Color.BLACK
-  val r = s.bounds
-  val cx = size / 2.0 - r.centerX
-  val cy = size / 2.0 - r.centerY
+  // Use the precise bounds to center the text outline
+  val b = s.bounds2D
+  val cx = size / 2.0 - b.centerX
+  val cy = size / 2.0 - b.centerY
   val toCenterAt = AffineTransform.getTranslateInstance(cx, cy)
   g2.fill(toCenterAt.createTransformedShape(s))
   g2.dispose()
