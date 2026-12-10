@@ -8,6 +8,7 @@ import java.awt.event.MouseEvent
 import javax.swing.*
 
 fun createUI(): Component {
+  // mutableMapOf keeps the insertion order for the JComboBox items
   val map = mutableMapOf<String, Color>()
   map["TabbedPane.darkShadow"] = Color.GRAY
   map["TabbedPane.light"] = Color.GRAY
@@ -30,26 +31,21 @@ fun createUI(): Component {
   c.anchor = GridBagConstraints.LINE_START
   c.gridx = GridBagConstraints.REMAINDER
 
-  val combo = makeComboBox(map)
+  val combo = createComboBox(map)
   val opaque = JCheckBox("JTabbedPane#setOpaque", true)
 
   val p = JPanel(GridBagLayout())
   p.add(opaque, c)
   p.add(combo, c)
 
-  val tabs = makeTabbedPane()
-  EventQueue.invokeLater { updateTabColor(tabs, tabs.selectedIndex, -1) }
-
-  opaque.addActionListener { e ->
-    tabs.isOpaque = (e.source as? JCheckBox)?.isSelected == true
+  val tabs = createTabbedPane()
+  opaque.addActionListener {
+    tabs.isOpaque = opaque.isSelected
     tabs.repaint()
   }
   combo.addItemListener { e ->
     if (e.stateChange == ItemEvent.SELECTED) {
-      map.forEach { (key, value) ->
-        UIManager.put(key, value)
-      }
-      UIManager.put(e.item, Color.GREEN)
+      highlightColorKey(map, e.item.toString())
       tabs.updateUI()
     }
   }
@@ -61,43 +57,66 @@ fun createUI(): Component {
   tabs.setMnemonicAt(1, KeyEvent.VK_A)
   tabs.setMnemonicAt(2, KeyEvent.VK_B)
   tabs.setMnemonicAt(3, KeyEvent.VK_P)
+  // The ChangeListener is fired only when the first tab is added,
+  // so update the foreground colors of all tabs here
+  updateTabColor(tabs, tabs.selectedIndex, -1)
   tabs.preferredSize = Dimension(320, 240)
   return tabs
 }
 
-private fun makeTabbedPane(): JTabbedPane {
+private fun highlightColorKey(
+  map: Map<String, Color>,
+  key: String,
+) {
+  // Restore the default colors, then highlight only the selected key
+  map.forEach { (k, v) ->
+    UIManager.put(k, v)
+  }
+  if (key in map) {
+    UIManager.put(key, Color.GREEN)
+  }
+}
+
+private fun createTabbedPane(): JTabbedPane {
   val tabs = JTabbedPane()
   tabs.isOpaque = true
   tabs.addChangeListener { updateTabColor(tabs, tabs.selectedIndex, -1) }
-  tabs.addMouseMotionListener(object : MouseAdapter() {
+  val handler = object : MouseAdapter() {
     override fun mouseMoved(e: MouseEvent) {
       updateTabColor(tabs, tabs.selectedIndex, tabs.indexAtLocation(e.x, e.y))
     }
-  })
+
+    override fun mouseExited(e: MouseEvent) {
+      // Clear the rollover color when the mouse cursor leaves the JTabbedPane
+      updateTabColor(tabs, tabs.selectedIndex, -1)
+    }
+  }
+  tabs.addMouseListener(handler)
+  tabs.addMouseMotionListener(handler)
   return tabs
 }
 
 private fun updateTabColor(
-  t: JTabbedPane,
-  si: Int,
-  tgt: Int,
+  tabs: JTabbedPane,
+  selectedIndex: Int,
+  rolloverIndex: Int,
 ) {
-  for (i in 0..<t.tabCount) {
-    t.setForegroundAt(i, getTabTabForeground(i, si, tgt))
+  for (i in 0..<tabs.tabCount) {
+    tabs.setForegroundAt(i, getTabForeground(i, selectedIndex, rolloverIndex))
   }
 }
 
-private fun getTabTabForeground(
-  i: Int,
-  selected: Int,
-  cursor: Int,
-) = when (i) {
-  selected -> Color.BLACK
-  cursor -> Color.ORANGE
+private fun getTabForeground(
+  index: Int,
+  selectedIndex: Int,
+  rolloverIndex: Int,
+) = when (index) {
+  selectedIndex -> Color.BLACK
+  rolloverIndex -> Color.ORANGE
   else -> Color.WHITE
 }
 
-private fun makeComboBox(map: Map<String, Color>): JComboBox<String> {
+private fun createComboBox(map: Map<String, Color>): JComboBox<String> {
   val model = DefaultComboBoxModel<String>()
   model.addElement("gray-white")
   map.forEach { (key, _) ->
