@@ -8,7 +8,7 @@ import javax.swing.*
 import javax.swing.plaf.LayerUI
 import javax.swing.plaf.basic.BasicScrollBarUI
 
-private const val TABAREA_SIZE = 28
+private const val TAB_AREA_HEIGHT = 28
 
 fun createUI(): Component {
   val tabs = CardLayoutTabbedPane()
@@ -24,10 +24,10 @@ fun createUI(): Component {
   popup.add("test: add")
   popup.add("test: delete")
   tabs.tabArea.componentPopupMenu = popup
-  val mb = JMenuBar()
-  mb.add(LookAndFeelUtils.createLookAndFeelMenu())
+  val menuBar = JMenuBar()
+  menuBar.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(BorderLayout()).also {
-    EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
+    EventQueue.invokeLater { it.rootPane.jMenuBar = menuBar }
     it.add(tabs)
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
     it.preferredSize = Dimension(320, 240)
@@ -37,8 +37,8 @@ fun createUI(): Component {
 private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
   private val cardLayout = CardLayout()
   private val tabPanel = JPanel(FlowLayout(FlowLayout.LEADING, 0, 0))
-  private val contentsPanel = JPanel(cardLayout)
-  private val hiddenTabs = JButton("⊽")
+  private val contentPanel = JPanel(cardLayout)
+  private val hiddenTabsButton = JButton("⊽")
   private val group = ButtonGroup()
   val tabArea = object : JScrollPane(tabPanel) {
     override fun isOptimizedDrawingEnabled() = false // JScrollBar is overlap
@@ -62,7 +62,7 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
 
     override fun getPreferredSize(): Dimension {
       val d = super.getPreferredSize()
-      d.height = TABAREA_SIZE
+      d.height = TAB_AREA_HEIGHT
       return d
     }
   }
@@ -71,21 +71,22 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
     border = BorderFactory.createEmptyBorder(1, 1, 1, 1)
     background = Color(16, 16, 16)
     tabPanel.inheritsPopupMenu = true
-    hiddenTabs.font = hiddenTabs.font.deriveFont(8f)
-    hiddenTabs.border = BorderFactory.createEmptyBorder(2, 8, 2, 8)
-    hiddenTabs.isOpaque = false
-    hiddenTabs.isFocusable = false
-    hiddenTabs.isContentAreaFilled = false
+    hiddenTabsButton.font = hiddenTabsButton.font.deriveFont(8f)
+    hiddenTabsButton.border = BorderFactory.createEmptyBorder(2, 8, 2, 8)
+    hiddenTabsButton.isOpaque = false
+    hiddenTabsButton.isFocusable = false
+    hiddenTabsButton.isContentAreaFilled = false
     val header = JPanel(BorderLayout())
     header.add(JLayer(tabArea, HorizontalScrollLayerUI()))
-    header.add(hiddenTabs, BorderLayout.EAST)
+    header.add(hiddenTabsButton, BorderLayout.EAST)
     add(header, BorderLayout.NORTH)
-    add(contentsPanel)
+    add(contentPanel)
   }
 
   override fun doLayout() {
     val m = tabArea.horizontalScrollBar.model
-    hiddenTabs.isVisible = m.maximum - m.extent > 0
+    // Some tabs are hidden if the horizontal scroll bar has room to scroll
+    hiddenTabsButton.isVisible = m.maximum - m.extent > 0
     super.doLayout()
   }
 
@@ -100,67 +101,75 @@ private class CardLayoutTabbedPane : JPanel(BorderLayout()) {
     tab.addMouseListener(object : MouseAdapter() {
       override fun mousePressed(e: MouseEvent) {
         if (SwingUtilities.isLeftMouseButton(e)) {
-          (e.component as? AbstractButton)?.isSelected = true
-          cardLayout.show(contentsPanel, title)
+          tab.isSelected = true
+          cardLayout.show(contentPanel, title)
         }
       }
     })
     EventQueue.invokeLater { tab.isSelected = true }
     val label = JLabel(title, icon, SwingConstants.LEADING)
     label.foreground = Color.WHITE
-    label.icon = icon
     label.isOpaque = false
+    tab.add(label)
+    tab.add(createCloseButton(tab, comp), BorderLayout.EAST)
+    return tab
+  }
+
+  private fun createCloseButton(
+    tab: AbstractButton,
+    content: Component,
+  ): JButton {
     val close = object : JButton(CloseTabIcon(Color(0xB0_B0_B0))) {
       override fun getPreferredSize() = Dimension(12, 12)
     }
-    close.addActionListener {
-      tabPanel.remove(tab)
-      contentsPanel.remove(comp)
-      val oneOrMore = tabPanel.componentCount > 1
-      if (oneOrMore) {
-        tabPanel.revalidate()
-        (tabPanel.getComponent(0) as? TabButton)?.isSelected = true
-        cardLayout.first(contentsPanel)
-      }
-      tabPanel.revalidate()
-    }
+    close.addActionListener { removeTab(tab, content) }
     close.border = BorderFactory.createEmptyBorder()
     close.isFocusable = false
     close.isOpaque = false
     close.isContentAreaFilled = false
     close.pressedIcon = CloseTabIcon(Color(0xFE_FE_FE))
     close.rolloverIcon = CloseTabIcon(Color(0xA0_A0_A0))
-    tab.add(label)
-    tab.add(close, BorderLayout.EAST)
-    return tab
+    return close
   }
 
   fun addTab(title: String, icon: Icon, comp: Component) {
     val tab = createTabComponent(title, icon, comp)
     tabPanel.add(tab)
-    contentsPanel.add(comp, title)
-    cardLayout.show(contentsPanel, title)
+    contentPanel.add(comp, title)
+    cardLayout.show(contentPanel, title)
     EventQueue.invokeLater { tabPanel.scrollRectToVisible(tab.bounds) }
+  }
+
+  private fun removeTab(
+    tab: AbstractButton,
+    content: Component,
+  ) {
+    val wasSelected = tab.isSelected
+    group.remove(tab) // release the reference held by the ButtonGroup
+    tabPanel.remove(tab)
+    contentPanel.remove(content)
+    // Select the first tab only when the removed tab was the selected one,
+    // including the case where just one tab remains
+    if (wasSelected && tabPanel.componentCount > 0) {
+      (tabPanel.getComponent(0) as? AbstractButton)?.also {
+        it.isSelected = true
+        tabPanel.scrollRectToVisible(it.bounds)
+      }
+      cardLayout.first(contentPanel)
+    }
+    tabPanel.revalidate()
+    tabPanel.repaint()
   }
 }
 
 private class TabButton : JToggleButton() {
-  private val emptyBorder = BorderFactory.createEmptyBorder(2, 4, 4, 4)
-  private val selectedBorder = BorderFactory.createCompoundBorder(
-    BorderFactory.createMatteBorder(0, 0, 3, 0, Color(0xFA_00_AA_FF.toInt(), true)),
-    BorderFactory.createEmptyBorder(2, 4, 1, 4),
-  )
-  private val pressedColor = Color(32, 32, 32)
-  private val selectedColor = Color(48, 32, 32)
-  private val rolloverColor = Color(48, 48, 48)
-
   init {
     layout = BorderLayout()
   }
 
   override fun updateUI() {
     super.updateUI()
-    border = BorderFactory.createEmptyBorder(2, 4, 4, 4)
+    border = EMPTY_BORDER
     isContentAreaFilled = false
     isFocusPainted = false
     isOpaque = true
@@ -172,7 +181,7 @@ private class TabButton : JToggleButton() {
 
   override fun getPreferredSize(): Dimension {
     val d = super.getPreferredSize()
-    d.height = TABAREA_SIZE
+    d.height = TAB_AREA_HEIGHT
     return d
   }
 
@@ -180,23 +189,34 @@ private class TabButton : JToggleButton() {
     val model = getModel()
     if (model.isEnabled) {
       if (model.isPressed || model.isArmed) {
-        background = pressedColor
-        border = selectedBorder
+        background = PRESSED_COLOR
+        border = SELECTED_BORDER
       } else if (isSelected) {
-        background = selectedColor
-        border = selectedBorder
+        background = SELECTED_COLOR
+        border = SELECTED_BORDER
       } else if (isRolloverEnabled && model.isRollover) {
-        background = rolloverColor
-        border = emptyBorder
+        background = ROLLOVER_COLOR
+        border = EMPTY_BORDER
       } else {
         background = Color.GRAY
-        border = emptyBorder
+        border = EMPTY_BORDER
       }
     } else {
       background = Color.GRAY
-      border = emptyBorder
+      border = EMPTY_BORDER
     }
     super.fireStateChanged()
+  }
+
+  companion object {
+    private val EMPTY_BORDER = BorderFactory.createEmptyBorder(2, 4, 4, 4)
+    private val SELECTED_BORDER = BorderFactory.createCompoundBorder(
+      BorderFactory.createMatteBorder(0, 0, 3, 0, Color(0xFA_00_AA_FF.toInt(), true)),
+      BorderFactory.createEmptyBorder(2, 4, 1, 4),
+    )
+    private val PRESSED_COLOR = Color(32, 32, 32)
+    private val SELECTED_COLOR = Color(48, 32, 32)
+    private val ROLLOVER_COLOR = Color(48, 48, 48)
   }
 }
 
@@ -322,7 +342,7 @@ private class OverlappedScrollBarUI : BasicScrollBarUI() {
 }
 
 private class HorizontalScrollLayerUI : LayerUI<JScrollPane>() {
-  private var isDragging = false
+  private var dragging = false
 
   override fun installUI(c: JComponent) {
     super.installUI(c)
@@ -341,15 +361,21 @@ private class HorizontalScrollLayerUI : LayerUI<JScrollPane>() {
   ) {
     val hsb = l.view.horizontalScrollBar
     when (e.id) {
-      MouseEvent.MOUSE_ENTERED -> hsb.isVisible = true
-
-      MouseEvent.MOUSE_EXITED -> if (!isDragging) {
-        hsb.isVisible = false
+      MouseEvent.MOUSE_ENTERED -> {
+        hsb.isVisible = true
       }
 
-      MouseEvent.MOUSE_RELEASED -> if (isDragging) {
-        isDragging = false
-        hsb.isVisible = false
+      MouseEvent.MOUSE_EXITED -> {
+        if (!dragging) {
+          hsb.isVisible = false
+        }
+      }
+
+      MouseEvent.MOUSE_RELEASED -> {
+        if (dragging) {
+          dragging = false
+          hsb.isVisible = false
+        }
       }
     }
   }
@@ -359,7 +385,7 @@ private class HorizontalScrollLayerUI : LayerUI<JScrollPane>() {
     l: JLayer<out JScrollPane>,
   ) {
     if (e.id == MouseEvent.MOUSE_DRAGGED) {
-      isDragging = true
+      dragging = true
     }
   }
 
