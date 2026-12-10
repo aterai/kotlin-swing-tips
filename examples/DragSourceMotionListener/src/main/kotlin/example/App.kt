@@ -29,7 +29,7 @@ fun createUI() {
   p1.add(JLabel(UIManager.getIcon("OptionPane.errorIcon")))
   p1.add(JLabel("Text"))
 
-  val handler = Handler()
+  val handler = DragStartHandler()
   p1.addMouseListener(handler)
   p2.addMouseListener(handler)
 
@@ -58,7 +58,7 @@ private class DragPanel : JPanel() {
   var draggingLabel: JLabel? = null
 }
 
-private class Handler : MouseAdapter() {
+private class DragStartHandler : MouseAdapter() {
   override fun mousePressed(e: MouseEvent) {
     (e.component as? DragPanel)?.also { p ->
       val c = SwingUtilities.getDeepestComponentAt(p, e.x, e.y)
@@ -70,7 +70,7 @@ private class Handler : MouseAdapter() {
   }
 }
 
-private class LabelTransferHandler : TransferHandler("Text") {
+private class LabelTransferHandler : TransferHandler() {
   private val localObjectFlavor = DataFlavor(DragPanel::class.java, "DragPanel")
   private val label = object : JLabel() {
     override fun contains(
@@ -83,8 +83,10 @@ private class LabelTransferHandler : TransferHandler("Text") {
   init {
     window.add(label)
     window.background = Color(0x0, true)
+    // MouseMotionListener receives no events during a drag started by a TransferHandler,
+    // so track the cursor with a DragSourceMotionListener instead.
     DragSource.getDefaultDragSource().addDragSourceMotionListener {
-      window.location = it.location
+      window.location = it.location // in screen coordinates
     }
   }
 
@@ -94,40 +96,48 @@ private class LabelTransferHandler : TransferHandler("Text") {
   override fun canImport(support: TransferSupport) =
     support.isDrop && support.isDataFlavorSupported(localObjectFlavor)
 
+  // Called once by exportAsDrag(...) when a drag starts, so the drag window is shown here
   override fun getSourceActions(c: JComponent): Int {
-    (c as? DragPanel)?.draggingLabel?.also {
-      label.icon = it.icon
-      label.text = it.text
-      window.pack()
-      val pt = it.location
-      SwingUtilities.convertPointToScreen(pt, c)
-      window.location = pt
-      window.isVisible = true
-    }
+    val l = (c as? DragPanel)?.draggingLabel ?: return NONE
+    label.icon = l.icon
+    label.text = l.text
+    window.pack()
+    window.location = l.locationOnScreen
+    window.isVisible = true
     return MOVE
   }
 
-  override fun importData(support: TransferSupport) = runCatching {
-    val l = JLabel()
-    (support.transferable.getTransferData(localObjectFlavor) as? DragPanel)?.also {
-      l.icon = it.draggingLabel?.icon
-      l.text = it.draggingLabel?.text
-    }
-    (support.component as? DragPanel)?.also {
-      it.add(l)
-      it.revalidate()
-    }
-    true
-  }.isSuccess
+  override fun importData(support: TransferSupport): Boolean {
+    val src = getDragSourcePanel(support.transferable)
+    return src != null && copyDraggingLabel(src, support.component)
+  }
 
+  private fun copyDraggingLabel(
+    src: DragPanel,
+    tgt: Component,
+  ): Boolean {
+    val l = src.draggingLabel
+    val copyable = l != null && tgt is DragPanel
+    if (copyable) {
+      tgt.add(JLabel(l.text, l.icon, SwingConstants.LEADING))
+      tgt.revalidate()
+    }
+    return copyable
+  }
+
+  private fun getDragSourcePanel(transferable: Transferable) = runCatching {
+    transferable.getTransferData(localObjectFlavor) as? DragPanel
+  }.getOrNull()
+
+  // The data is null if the drag could not be started
   override fun exportDone(
     c: JComponent,
-    data: Transferable,
+    data: Transferable?,
     action: Int,
   ) {
     val src = c as? DragPanel ?: return
     if (action == MOVE) {
-      src.remove(src.draggingLabel)
+      src.draggingLabel?.also { src.remove(it) }
       src.revalidate()
       src.repaint()
     }
@@ -140,17 +150,13 @@ private class LabelTransferable(
   private val localObjectFlavor: DataFlavor,
   private val panel: DragPanel?,
 ) : Transferable {
-  private val ss: StringSelection?
-
-  init {
-    val txt = panel?.draggingLabel?.text
-    ss = txt?.let { StringSelection(it.trim()) }
-  }
+  // null if the label has no text
+  private val selection = panel?.draggingLabel?.text?.let { StringSelection(it.trim()) }
 
   override fun getTransferDataFlavors(): Array<DataFlavor> {
     val list = mutableListOf<DataFlavor>()
-    if (ss != null) {
-      list.addAll(ss.transferDataFlavors)
+    if (selection != null) {
+      list.addAll(selection.transferDataFlavors)
     }
     list.add(localObjectFlavor)
     return list.toTypedArray()
@@ -162,7 +168,7 @@ private class LabelTransferable(
   override fun getTransferData(flavor: DataFlavor): Any =
     when {
       localObjectFlavor.equals(flavor) && panel != null -> panel
-      ss != null -> ss.getTransferData(flavor)
+      selection != null -> selection.getTransferData(flavor)
       else -> throw UnsupportedFlavorException(flavor)
     }
 }
