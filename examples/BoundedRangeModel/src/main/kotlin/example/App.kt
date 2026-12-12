@@ -9,7 +9,7 @@ import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
 import kotlin.math.roundToInt
 
-private val emphasisIndices = mutableListOf<Int>()
+private val highlightedRows = mutableSetOf<Int>()
 private val model = DefaultTableModel(0, 2)
 private val table = object : JTable(model) {
   override fun updateUI() {
@@ -28,7 +28,7 @@ private val table = object : JTable(model) {
           row,
           column,
         ).also {
-          if (emphasisIndices.contains(row)) {
+          if (highlightedRows.contains(row)) {
             it.background = Color.YELLOW
           } else {
             it.background = if (isSelected) {
@@ -44,7 +44,10 @@ private val table = object : JTable(model) {
 }
 private val scroll = JScrollPane(table)
 private val label = JLabel()
-val scrollbar = JScrollBar(Adjustable.VERTICAL)
+
+// The default scroll bar of JScrollPane uses the unit increment of the JTable,
+// whereas a plain JScrollBar would scroll by only one pixel
+private val scrollbar: JScrollBar = scroll.verticalScrollBar
 
 private class HighlightBarHandler : MouseInputAdapter() {
   override fun mousePressed(e: MouseEvent) {
@@ -56,18 +59,20 @@ private class HighlightBarHandler : MouseInputAdapter() {
   }
 
   private fun processHighlightBarMouseEvent(e: MouseEvent) {
-    val pt = e.point
-    val c = e.component
     val m = scrollbar.model
-    val v = pt.y * (m.maximum - m.minimum) / c.height.toFloat() - m.extent / 2f
-    m.value = v.roundToInt()
+    val range = m.maximum - m.minimum
+    // The icon is painted inside the border, so exclude the insets
+    val r = SwingUtilities.calculateInnerArea(label, null)
+    val v = m.minimum + (e.y - r.y) / r.getHeight() * range
+    // Center the thumb on the mouse pointer
+    m.value = (v - m.extent / 2.0).roundToInt()
   }
 }
 
-private fun updateHighlighter() {
+private fun updateHighlightedRows() {
   for (i in 0..<table.rowCount) {
     if (PATTERN == table.getValueAt(i, 0)) {
-      emphasisIndices.add(i)
+      highlightedRows.add(i)
     }
   }
 }
@@ -83,31 +88,31 @@ private class HighlightIcon : Icon {
     val viewport = container as? JViewport ?: return
     val viewRect = viewport.bounds
     val tableRect = table.bounds
-    val cellRect = SwingUtilities.calculateInnerArea(label, label.bounds)
+    val innerRect = SwingUtilities.calculateInnerArea(label, null)
 
-    // paint Background
+    // Paint the background
     g.color = Color.WHITE
-    g.fillRect(cellRect.x, cellRect.y, cellRect.width, cellRect.height)
-    val sy = cellRect.getHeight() / tableRect.getHeight()
+    g.fillRect(innerRect.x, innerRect.y, innerRect.width, innerRect.height)
+    val sy = innerRect.getHeight() / tableRect.getHeight()
     val at = AffineTransform.getScaleInstance(1.0, sy)
 
-    // paint Highlight
+    // Paint the highlighted rows
     g.color = Color.YELLOW
-    emphasisIndices.forEach { viewIndex ->
+    highlightedRows.forEach { viewIndex ->
       val r = table.getCellRect(viewIndex, 0, true)
       val s = at.createTransformedShape(r).bounds
-      g.fillRect(x, cellRect.y + s.y, iconWidth, 2.coerceAtLeast(s.height - 2))
+      g.fillRect(x, innerRect.y + s.y, iconWidth, 2.coerceAtLeast(s.height - 2))
     }
 
-    // paint Thumb
+    // Paint the thumb
     if (scrollbar.isVisible) {
       val thumbRect = Rectangle(viewRect)
       thumbRect.y = viewport.viewPosition.y
       g.color = THUMB_COLOR
       val r = at.createTransformedShape(thumbRect).bounds
-      g.fillRect(x, cellRect.y + r.y, iconWidth, r.height)
+      g.fillRect(x, innerRect.y + r.y, iconWidth, r.height)
       g.color = THUMB_COLOR.darker()
-      g.drawRect(x, cellRect.y + r.y, iconWidth - 1, r.height - 1)
+      g.drawRect(x, innerRect.y + r.y, iconWidth - 1, r.height - 1)
     }
   }
 
@@ -124,7 +129,6 @@ fun createUI(): Component {
     val o = if (i % 19 == 0 || i % 17 == 0) PATTERN else "Java"
     model.addRow(arrayOf(o, ""))
   }
-  scroll.verticalScrollBar = scrollbar
   scrollbar.model.addChangeListener { label.repaint() }
   label.icon = HighlightIcon()
   val inner = BorderFactory.createLineBorder(Color.BLACK)
@@ -134,12 +138,13 @@ fun createUI(): Component {
   label.addMouseListener(handler)
   label.addMouseMotionListener(handler)
   val button = JToggleButton("highlight")
-  button.addActionListener { e ->
-    emphasisIndices.clear()
-    if ((e.source as? JToggleButton)?.isSelected == true) {
-      updateHighlighter()
+  button.addActionListener {
+    highlightedRows.clear()
+    if (button.isSelected) {
+      updateHighlightedRows()
     }
-    label.rootPane.repaint()
+    table.repaint()
+    label.repaint()
   }
   val box = Box.createHorizontalBox()
   box.add(Box.createHorizontalGlue())
