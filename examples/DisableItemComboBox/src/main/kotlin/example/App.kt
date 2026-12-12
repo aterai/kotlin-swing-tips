@@ -7,12 +7,12 @@ import javax.swing.*
 
 fun createUI(): Component {
   val field = JTextField("1, 2, 5")
-  val combo = DisableItemComboBox(makeModel()).also {
-    it.setDisableIndexSet(getDisableIndexFromTextField(field))
+  val combo = DisableItemComboBox(createModel()).also {
+    it.setDisabledIndices(parseIndices(field))
   }
   val button = JButton("init").also {
     it.addActionListener {
-      combo.setDisableIndexSet(getDisableIndexFromTextField(field))
+      combo.setDisabledIndices(parseIndices(field))
     }
   }
   val box = Box.createHorizontalBox().also {
@@ -29,7 +29,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeModel() = DefaultComboBoxModel<String>().also {
+private fun createModel() = DefaultComboBoxModel<String>().also {
   it.addElement("0000000000000")
   it.addElement("111111")
   it.addElement("222222222222")
@@ -39,7 +39,7 @@ private fun makeModel() = DefaultComboBoxModel<String>().also {
   it.addElement("6666666666")
 }
 
-private fun getDisableIndexFromTextField(field: JTextField) = runCatching {
+private fun parseIndices(field: JTextField) = runCatching {
   field.text
     .split(",")
     .map { it.trim() }
@@ -58,82 +58,99 @@ private fun getDisableIndexFromTextField(field: JTextField) = runCatching {
 private class DisableItemComboBox<E>(
   model: ComboBoxModel<E>,
 ) : JComboBox<E>(model) {
-  private val disableIndexSet = mutableSetOf<Int>()
-  private var isDisableIndex = false
-  private val up = object : AbstractAction() {
-    override fun actionPerformed(e: ActionEvent) {
-      for (i in selectedIndex - 1 downTo 0) {
-        if (isEnabledIndex(i)) {
-          selectedIndex = i
-          break
-        }
-      }
-    }
+  private val disabledIndices = mutableSetOf<Int>()
+  private var selectionRejected = false
+
+  init {
+    initActions()
   }
-  private val down = object : AbstractAction() {
-    override fun actionPerformed(e: ActionEvent) {
-      for (i in selectedIndex + 1..<itemCount) {
-        if (isEnabledIndex(i)) {
-          selectedIndex = i
-          break
-        }
-      }
-    }
-  }
-
-  // constructor() : super()
-
-  // constructor(model: ComboBoxModel<E>) : super(model)
-
-  // constructor(items: Array<E>) : super(items)
 
   override fun updateUI() {
+    setRenderer(null)
     super.updateUI()
     val r = getRenderer()
     setRenderer { list, value, index, isSelected, cellHasFocus ->
-      val isEditable = isEnabledIndex(index)
-      val selected = isSelected and isEditable
-      val hasFocus = cellHasFocus and isEditable
-      r.getListCellRendererComponent(list, value, index, selected, hasFocus).also {
-        it.isEnabled = isEditable
-      }
+      val enabled = isEnabledIndex(index)
+      val c = r.getListCellRendererComponent(
+        list,
+        value,
+        index,
+        enabled && isSelected,
+        enabled && cellHasFocus,
+      )
+      c.isEnabled = enabled
+      c
     }
-    EventQueue.invokeLater {
-      val prevKey = "selectPrevious3"
-      val nextKey = "selectNext3"
-      val am = actionMap
-      am.put(prevKey, up)
-      am.put(nextKey, down)
-      val im = inputMap
-      im.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), prevKey)
-      im.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_UP, 0), prevKey)
-      im.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), nextKey)
-      im.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_DOWN, 0), nextKey)
+  }
+
+  // The maps owned by the component survive a LookAndFeel change,
+  // so the key bindings need to be registered only once.
+  private fun initActions() {
+    val selectPrev = "selectPrevious3"
+    val selectNext = "selectNext3"
+    val am = actionMap
+    am.put(selectPrev, createSelectAction(-1))
+    am.put(selectNext, createSelectAction(1))
+    val im = inputMap
+    im.put(KeyStroke.getKeyStroke(KeyEvent.VK_UP, 0), selectPrev)
+    im.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_UP, 0), selectPrev)
+    im.put(KeyStroke.getKeyStroke(KeyEvent.VK_DOWN, 0), selectNext)
+    im.put(KeyStroke.getKeyStroke(KeyEvent.VK_KP_DOWN, 0), selectNext)
+  }
+
+  // Select the nearest enabled item in the direction of the step (-1 or 1)
+  private fun createSelectAction(step: Int) = object : AbstractAction() {
+    override fun actionPerformed(e: ActionEvent) {
+      var i = selectedIndex + step
+      while (i in 0..<itemCount && !isEnabledIndex(i)) {
+        i += step
+      }
+      if (i in 0..<itemCount) {
+        selectedIndex = i
+      }
     }
   }
 
   override fun setPopupVisible(v: Boolean) {
-    if (!v && isDisableIndex) {
-      isDisableIndex = false
-    } else {
+    if (v || !selectionRejected) {
       super.setPopupVisible(v)
     }
   }
 
   override fun setSelectedIndex(index: Int) {
     if (isEnabledIndex(index)) {
-      // isDisableIndex = false
       super.setSelectedIndex(index)
     } else {
-      isDisableIndex = true
+      rejectSelection()
     }
   }
 
-  fun isEnabledIndex(idx: Int) = !disableIndexSet.contains(idx)
+  // The Enter key selects the item highlighted in the popup
+  // via setSelectedItem(...) instead of setSelectedIndex(...).
+  override fun setSelectedItem(item: Any?) {
+    if (isEnabledIndex(indexOf(item))) {
+      super.setSelectedItem(item)
+    } else {
+      rejectSelection()
+    }
+  }
 
-  fun setDisableIndexSet(set: Set<Int>) {
-    disableIndexSet.clear()
-    disableIndexSet.addAll(set)
+  // Keep the popup open only during the current event. Otherwise, a selection
+  // rejected without closing the popup (e.g. by the End key) would cause
+  // a later, unrelated request to close the popup to be ignored.
+  private fun rejectSelection() {
+    selectionRejected = true
+    EventQueue.invokeLater { selectionRejected = false }
+  }
+
+  private fun indexOf(item: Any?) =
+    (0..<itemCount).firstOrNull { getItemAt(it) == item } ?: -1
+
+  fun isEnabledIndex(index: Int) = !disabledIndices.contains(index)
+
+  fun setDisabledIndices(indices: Set<Int>) {
+    disabledIndices.clear()
+    disabledIndices.addAll(indices)
   }
 }
 
