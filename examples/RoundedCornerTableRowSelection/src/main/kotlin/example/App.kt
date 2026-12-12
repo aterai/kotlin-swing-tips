@@ -1,15 +1,15 @@
 package example
 
 import java.awt.*
-import java.awt.geom.Area
-import java.awt.geom.Rectangle2D
 import java.awt.geom.RoundRectangle2D
 import javax.swing.*
 import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
 
 fun createUI(): Component {
-  val scroll = JScrollPane(makeTable())
+  val table = makeTable()
+  table.autoCreateRowSorter = true
+  val scroll = JScrollPane(table)
   scroll.background = Color.WHITE
   scroll.viewport.background = Color.WHITE
   scroll.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
@@ -30,7 +30,12 @@ private fun makeTable(): JTable {
     arrayOf("ddd", "dd", "d", 0),
   )
   val model = object : DefaultTableModel(data, columnNames) {
-    override fun getColumnClass(column: Int) = getValueAt(0, column).javaClass
+    // Do not derive the class from the cell value, as it becomes null
+    // when an empty string is entered in the Integer column.
+    override fun getColumnClass(column: Int): Class<*> = when (column) {
+      3 -> Int::class.javaObjectType
+      else -> String::class.java
+    }
   }
   return object : JTable(model) {
     override fun updateUI() {
@@ -38,7 +43,6 @@ private fun makeTable(): JTable {
       setRowHeight(24)
       intercellSpacing = Dimension(0, 3)
       setShowGrid(false)
-      autoCreateRowSorter = true
       setRowSelectionAllowed(true)
       val columns = getColumnModel()
       val r = RoundSelectionRenderer()
@@ -50,7 +54,9 @@ private fun makeTable(): JTable {
 }
 
 private class RoundSelectionRenderer : DefaultTableCellRenderer() {
-  private var pos: Position? = null
+  private var firstColumn = false
+  private var lastColumn = false
+  private var leadRow = false
 
   override fun paintComponent(g: Graphics) {
     val g2 = g.create() as? Graphics2D ?: return
@@ -58,20 +64,29 @@ private class RoundSelectionRenderer : DefaultTableCellRenderer() {
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
+    val shape = createSelectionShape()
     g2.color = background.brighter()
-    val area = pos?.getArea(width - 1.0, height - 1.0, ARC)
-    g2.fill(area)
-    if (isFocusable) {
+    g2.fill(shape)
+    if (leadRow) {
       g2.color = background
-      g2.draw(area)
+      g2.draw(shape)
     }
     g2.dispose()
     super.paintComponent(g)
   }
 
+  // Extend the sides adjacent to other cells beyond the cell bounds so that
+  // their rounded corners and borders are clipped and the row looks continuous.
+  private fun createSelectionShape(): Shape {
+    val left = if (firstColumn) 0.0 else -ARC
+    val right = width - 1.0 + if (lastColumn) 0.0 else ARC
+    val height = height - 1.0
+    return RoundRectangle2D.Double(left, 0.0, right - left, height, ARC, ARC)
+  }
+
   override fun getTableCellRendererComponent(
     table: JTable,
-    value: Any,
+    value: Any?,
     isSelected: Boolean,
     hasFocus: Boolean,
     row: Int,
@@ -88,49 +103,16 @@ private class RoundSelectionRenderer : DefaultTableCellRenderer() {
     if (c is JLabel) {
       c.border = BorderFactory.createEmptyBorder(0, 5, 0, 5)
       c.isOpaque = false
-      pos = getPosition(table, column)
-      val b = value is Number
-      c.horizontalAlignment = if (b) RIGHT else LEFT
+      c.horizontalAlignment = if (value is Number) RIGHT else LEFT
     }
-    c.isFocusable = hasFocus || table.selectionModel.leadSelectionIndex == row
+    firstColumn = column == 0
+    lastColumn = column == table.columnCount - 1
+    leadRow = table.selectionModel.leadSelectionIndex == row
     return c
   }
 
   companion object {
     private const val ARC = 6.0
-  }
-}
-
-private enum class Position {
-  FIRST,
-  MIDDLE,
-  LAST,
-  ;
-
-  fun getArea(w: Double, h: Double, arc: Double): Area {
-    val area = Area()
-    if (this == FIRST) {
-      area.add(Area(Rectangle2D.Double(w - arc, 0.0, arc + arc, h)))
-      area.add(Area(RoundRectangle2D.Double(0.0, 0.0, w, h, arc, arc)))
-    } else if (this == LAST) {
-      area.add(Area(Rectangle2D.Double(-arc, 0.0, arc + arc, h)))
-      area.add(Area(RoundRectangle2D.Double(0.0, 0.0, w, h, arc, arc)))
-    } else {
-      area.add(Area(Rectangle2D.Double(-arc, 0.0, w + arc + arc, h)))
-    }
-    return area
-  }
-}
-
-private fun getPosition(table: JTable, column: Int): Position {
-  val isFirst = column == 0
-  val isLast = column == table.columnCount - 1
-  return if (isFirst) {
-    Position.FIRST
-  } else if (isLast) {
-    Position.LAST
-  } else {
-    Position.MIDDLE
   }
 }
 
