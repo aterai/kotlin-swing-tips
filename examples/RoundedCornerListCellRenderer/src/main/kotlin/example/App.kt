@@ -92,12 +92,16 @@ private class RoundedCornerListCellRenderer<E> : ListCellRenderer<E> {
     )
     if (c is JLabel) {
       val label = c
-      label.isOpaque = false
+      // index < 0: the display area of the JComboBox, its UI sets the selection colors
+      // when focused, so the background must be painted to keep the text readable
+      label.isOpaque = index < 0 && isSelected
       label.border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
       label.iconTextGap = 0
       label.icon = if (index >= 0) GapIcon() else null
+      // Nimbus ignores a UIResource foreground such as DerivedColor$UIResource,
+      // so convert it to a plain Color
       label.foreground = if (isSelected) {
-        Color(list.selectionForeground.rgb) // Nimbus DerivedColor bug?
+        Color(list.selectionForeground.rgb)
       } else {
         list.foreground
       }
