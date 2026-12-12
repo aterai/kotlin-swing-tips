@@ -1,10 +1,8 @@
 package example
 
 import java.awt.*
-import java.awt.geom.Area
-import java.awt.geom.Path2D
-import java.awt.geom.PathIterator
 import javax.swing.*
+import javax.swing.plaf.ColorUIResource
 import javax.swing.plaf.UIResource
 import javax.swing.plaf.synth.SynthTableUI
 import javax.swing.table.DefaultTableModel
@@ -17,7 +15,9 @@ fun createUI(): Component {
   menuBar.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(BorderLayout()).also {
     EventQueue.invokeLater { it.rootPane.jMenuBar = menuBar }
-    it.add(createScrollPane(RoundedSelectionTable(createTableModel())))
+    val table = RoundedSelectionTable(createTableModel())
+    table.autoCreateRowSorter = true
+    it.add(createScrollPane(table))
     it.preferredSize = Dimension(320, 240)
   }
 }
@@ -43,7 +43,13 @@ fun createTableModel(): TableModel {
     arrayOf("hhh", 1, false),
   )
   return object : DefaultTableModel(data, columnNames) {
-    override fun getColumnClass(column: Int) = getValueAt(0, column).javaClass
+    // Do not derive the class from the cell value, as it becomes null
+    // when an empty string is entered in the Integer column.
+    override fun getColumnClass(column: Int): Class<*> = when (column) {
+      1 -> Int::class.javaObjectType
+      2 -> Boolean::class.javaObjectType
+      else -> String::class.java
+    }
   }
 }
 
@@ -57,10 +63,13 @@ private class RoundedSelectionTable(
     setCellSelectionEnabled(true)
     setShowGrid(false)
     intercellSpacing = Dimension()
-    autoCreateRowSorter = true
     background = Color(0x0, true)
     setRowHeight(20)
     if (getUI() is SynthTableUI) {
+      // NimbusLookAndFeel sets selection colors that are not UIResource, so they
+      // would not be replaced after switching to another LookAndFeel.
+      setSelectionBackground(ColorUIResource(getSelectionBackground()))
+      setSelectionForeground(ColorUIResource(getSelectionForeground()))
       setDefaultRenderer(
         Boolean::class.javaObjectType,
         SynthBooleanTableCellRenderer2(),
@@ -92,6 +101,8 @@ private class RoundedSelectionTable(
     return c
   }
 
+  // Changing the selection of a cell may also change the rounded corners of the
+  // adjacent cells, so repaint the whole table.
   override fun changeSelection(
     rowIndex: Int,
     columnIndex: Int,
@@ -103,79 +114,41 @@ private class RoundedSelectionTable(
   }
 
   override fun paintComponent(g: Graphics) {
-    if (selectedColumnCount != 0 && selectedRowCount != 0) {
-      val g2 = g.create() as? Graphics2D ?: return
-      g2.setRenderingHint(
-        RenderingHints.KEY_ANTIALIASING,
-        RenderingHints.VALUE_ANTIALIAS_ON,
-      )
-      g2.paint = getSelectionBackground()
-      val area = Area()
-      for (row in selectedRows) {
-        for (col in selectedColumns) {
-          addArea(area, row, col)
-        }
+    val g2 = g.create() as? Graphics2D ?: return
+    g2.setRenderingHint(
+      RenderingHints.KEY_ANTIALIASING,
+      RenderingHints.VALUE_ANTIALIAS_ON,
+    )
+    g2.paint = getSelectionBackground()
+    // The selected cells are always the intersections of the selected rows and
+    // columns, so each pair of contiguous ranges forms a single rectangle.
+    val columnRanges = getContiguousRanges(selectedColumns)
+    for (rows in getContiguousRanges(selectedRows)) {
+      for (columns in columnRanges) {
+        val r = getCellRect(rows.first, columns.first, true)
+        r.add(getCellRect(rows.last, columns.last, true))
+        g2.fillRoundRect(r.x, r.y, r.width - 1, r.height - 1, ARC, ARC)
       }
-      // if (!area.isEmpty()) {
-      val arc = 8
-      for (a in splitIntoSingleLoopAreas(area)) {
-        val r = a.bounds
-        g2.fillRoundRect(r.x, r.y, r.width - 1, r.height - 1, arc, arc)
-      }
-      g2.dispose()
     }
+    g2.dispose()
     super.paintComponent(g)
   }
 
-  private fun addArea(area: Area, row: Int, col: Int) {
-    if (isCellSelected(row, col)) {
-      area.add(Area(getCellRect(row, col, true)))
-    }
-  }
+  companion object {
+    private const val ARC = 8
 
-  fun splitIntoSingleLoopAreas(rect: Area): List<Area> {
-    val subArea = mutableListOf<Area>()
-    val path = Path2D.Double()
-    val pi = rect.getPathIterator(null)
-    val coords = DoubleArray(6)
-    while (!pi.isDone) {
-      val pathSegmentType = pi.currentSegment(coords)
-      when (pathSegmentType) {
-        PathIterator.SEG_MOVETO -> path.moveTo(
-          coords[0],
-          coords[1],
-        )
-
-        PathIterator.SEG_LINETO -> path.lineTo(
-          coords[0],
-          coords[1],
-        )
-
-        PathIterator.SEG_QUADTO -> path.quadTo(
-          coords[0],
-          coords[1],
-          coords[2],
-          coords[3],
-        )
-
-        PathIterator.SEG_CUBICTO -> path.curveTo(
-          coords[0],
-          coords[1],
-          coords[2],
-          coords[3],
-          coords[4],
-          coords[5],
-        )
-
-        PathIterator.SEG_CLOSE -> path.also {
-          it.closePath()
-          subArea.add(Area(it))
-          it.reset()
+    // Split the sorted indices into ranges of contiguous indices.
+    private fun getContiguousRanges(indices: IntArray): List<IntRange> {
+      val ranges = mutableListOf<IntRange>()
+      var start = 0
+      for (i in 1..indices.size) {
+        if (i == indices.size || indices[i] != indices[i - 1] + 1) {
+          ranges.add(indices[start]..indices[i - 1])
+          start = i
         }
       }
-      pi.next()
+      return ranges
     }
-    return subArea
   }
 }
 
@@ -184,7 +157,7 @@ private class SynthBooleanTableCellRenderer2 :
   TableCellRenderer {
   override fun getTableCellRendererComponent(
     table: JTable,
-    value: Any,
+    value: Any?,
     isSelected: Boolean,
     hasFocus: Boolean,
     row: Int,
@@ -199,7 +172,7 @@ private class SynthBooleanTableCellRenderer2 :
       foreground = resolveColor(table.foreground)
       background = resolveColor(table.background)
     }
-    setSelected(value as? Boolean == true)
+    setSelected(value == true)
     return this
   }
 
