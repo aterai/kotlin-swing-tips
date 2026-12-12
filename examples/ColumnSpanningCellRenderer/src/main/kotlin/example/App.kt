@@ -25,8 +25,7 @@ fun createUI(): Component {
     override fun updateUI() {
       setColumnCellRenderer(null)
       super.updateUI()
-      val r = ColumnSpanningCellRenderer()
-      setColumnCellRenderer(r)
+      setColumnCellRenderer(ColumnSpanningCellRenderer())
     }
 
     private fun setColumnCellRenderer(renderer: TableCellRenderer?) {
@@ -63,8 +62,8 @@ private fun makeOptionPaneDescription(type: String): OptionPaneDescription {
   val key = type + "Icon"
   val icon = UIManager.getIcon("OptionPane.$key")
   val fmt = "public static final int %s_MESSAGE%nUsed for %s messages."
-  val msg = fmt.format(type.uppercase(Locale.ENGLISH), type)
-  return OptionPaneDescription(key, icon, msg)
+  val text = fmt.format(type.uppercase(Locale.ENGLISH), type)
+  return OptionPaneDescription(key, icon, text)
 }
 
 private class ColumnSpanningCellRenderer : TableCellRenderer {
@@ -89,12 +88,13 @@ private class ColumnSpanningCellRenderer : TableCellRenderer {
     textArea.isOpaque = false
     iconLabel.border = BorderFactory.createEmptyBorder(0, 4, 0, 4)
     iconLabel.isOpaque = false
-    val b1 = BorderFactory.createEmptyBorder(2, 2, 2, 2)
-    val b2 = BorderFactory.createMatteBorder(0, 0, 1, 1, Color.GRAY)
-    label.border = BorderFactory.createCompoundBorder(b2, b1)
+    val inside = BorderFactory.createEmptyBorder(2, 2, 2, 2)
+    val outside = BorderFactory.createMatteBorder(0, 0, 1, 1, Color.GRAY)
+    label.border = BorderFactory.createCompoundBorder(outside, inside)
     renderer.background = textArea.background
     renderer.isOpaque = true
     renderer.add(label, BorderLayout.NORTH)
+    renderer.add(iconLabel, BorderLayout.WEST)
     renderer.add(scroll)
   }
 
@@ -106,37 +106,33 @@ private class ColumnSpanningCellRenderer : TableCellRenderer {
     row: Int,
     column: Int,
   ): Component {
-    val d: OptionPaneDescription
-    if (value is OptionPaneDescription) {
-      d = value
-      renderer.add(iconLabel, BorderLayout.WEST)
-    } else {
-      val title = value?.toString() ?: ""
-      val mri = table.convertRowIndexToModel(row)
-      val o = table.model.getValueAt(mri, 0)
-      d = if (o is OptionPaneDescription) {
-        OptionPaneDescription(title, o.icon, o.text)
-      } else {
-        OptionPaneDescription(title, null, "")
-      }
-      renderer.remove(iconLabel)
-    }
-    label.text = d.title
-    textArea.text = d.text
+    // All columns share the icon and text stored in the first column of the same row
+    val modelRow = table.convertRowIndexToModel(row)
+    val o = table.model.getValueAt(modelRow, ICON_COLUMN)
+    val d =
+      o as? OptionPaneDescription ?: OptionPaneDescription(o?.toString() ?: "", null, "")
     iconLabel.icon = d.icon
-    val cr = table.getCellRect(row, column, false)
-    if (column != TARGET_IDX) {
-      cr.x -= iconLabel.preferredSize.width
-    }
-    scroll.viewport.viewPosition = cr.location
+    textArea.text = d.text
+
+    val isIconColumn = column == ICON_COLUMN
+    iconLabel.isVisible = isIconColumn
+    label.text = if (isIconColumn) d.title else value?.toString() ?: ""
+
+    // Shift the text horizontally so that it appears to continue from the previous column.
+    // The y-coordinate of the cell must not be used because the text always starts at the top.
+    val x = table.getCellRect(row, column, false).x
+    val textX = if (isIconColumn) x else x - iconLabel.preferredSize.width
+    scroll.viewport.viewPosition = Point(textX, 0)
+
     val bgc = if (isSelected) Color.ORANGE else Color.WHITE
     renderer.background = bgc
+    // NimbusLookAndFeel paints the background of a JTextArea even if it is not opaque
     textArea.background = bgc
     return renderer
   }
 
   companion object {
-    private const val TARGET_IDX = 0
+    private const val ICON_COLUMN = 0
   }
 }
 
@@ -144,7 +140,10 @@ private data class OptionPaneDescription(
   val title: String,
   val icon: Icon?,
   val text: String,
-)
+) {
+  // Used by TableRowSorter to compare the values of the first column
+  override fun toString() = title
+}
 
 fun main() {
   EventQueue.invokeLater {
