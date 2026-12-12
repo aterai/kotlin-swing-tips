@@ -1,6 +1,8 @@
 package example
 
 import java.awt.*
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.font.FontRenderContext
@@ -23,21 +25,25 @@ fun createUI(): Component {
   }
   val textField = JTextField("★", 20)
   val button = JToggleButton("show")
-  button.addActionListener { e ->
-    val btn = e.source as? AbstractButton
-    if (btn?.isSelected == true) {
-      val str = textField.text.trim()
-      val tl = TextLayout(str, FONT, FRC)
-      val b = tl.bounds
-      val shape = tl.getOutline(AffineTransform.getTranslateInstance(-b.x, -b.y))
-      frame.bounds = shape.bounds
+  button.addActionListener {
+    val str = textField.text.trim()
+    // TextLayout throws an IllegalArgumentException for an empty string
+    val visible = button.isSelected && str.isNotBlank()
+    if (visible) {
+      val shape = createTextShape(str)
+      frame.size = shape.bounds.size
       frame.shape = shape
-      frame.setLocationRelativeTo(btn.rootPane)
-      frame.isVisible = true
-    } else {
-      frame.isVisible = false
+      frame.setLocationRelativeTo(textField.rootPane)
     }
+    button.isSelected = visible
+    frame.isVisible = visible
   }
+  // Keep the button in sync when the frame is closed with Alt+F4, etc.
+  frame.addComponentListener(object : ComponentAdapter() {
+    override fun componentHidden(e: ComponentEvent) {
+      button.isSelected = false
+    }
+  })
   return JPanel().also {
     it.add(textField)
     it.add(button)
@@ -46,6 +52,13 @@ fun createUI(): Component {
     label.addMouseMotionListener(dwl)
     it.preferredSize = Dimension(320, 240)
   }
+}
+
+private fun createTextShape(str: String): Shape {
+  val tl = TextLayout(str, FONT, FRC)
+  val b = tl.bounds
+  // Move the top-left corner of the glyph outline to the origin of the window
+  return tl.getOutline(AffineTransform.getTranslateInstance(-b.x, -b.y))
 }
 
 private class DragWindowListener : MouseAdapter() {
