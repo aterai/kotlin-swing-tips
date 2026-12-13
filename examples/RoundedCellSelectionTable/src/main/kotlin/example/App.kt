@@ -57,6 +57,11 @@ private class RoundedSelectionTable(
   model: TableModel,
 ) : JTable(model) {
   override fun updateUI() {
+    // Changing to Nimbus LAF and back doesn't reset look and feel of JTable completely
+    // https://bugs.openjdk.org/browse/JDK-6788475
+    // Set a temporary ColorUIResource to avoid this issue
+    setSelectionForeground(ColorUIResource(Color.RED))
+    setSelectionBackground(ColorUIResource(Color.RED))
     super.updateUI()
     isOpaque = false
     isFocusable = false
@@ -65,11 +70,13 @@ private class RoundedSelectionTable(
     intercellSpacing = Dimension()
     background = Color(0x0, true)
     setRowHeight(20)
+    // SynthTableUI#uninstallDefaults() restores the default renderers that were
+    // replaced when it was installed, after JTable#updateUI() has updated the UI
+    // of the current default renderers, so update them again here.
+    for (renderer in defaultRenderersByColumnClass.values) {
+      (renderer as? JComponent)?.updateUI()
+    }
     if (getUI() is SynthTableUI) {
-      // NimbusLookAndFeel sets selection colors that are not UIResource, so they
-      // would not be replaced after switching to another LookAndFeel.
-      setSelectionBackground(ColorUIResource(getSelectionBackground()))
-      setSelectionForeground(ColorUIResource(getSelectionForeground()))
       setDefaultRenderer(
         Boolean::class.javaObjectType,
         SynthBooleanTableCellRenderer2(),

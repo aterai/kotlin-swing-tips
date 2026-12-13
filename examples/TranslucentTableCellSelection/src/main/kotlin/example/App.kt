@@ -6,6 +6,7 @@ import java.awt.geom.Path2D
 import java.awt.geom.PathIterator
 import javax.swing.*
 import javax.swing.event.ListSelectionEvent
+import javax.swing.plaf.ColorUIResource
 import javax.swing.plaf.LayerUI
 import javax.swing.plaf.UIResource
 import javax.swing.plaf.synth.SynthTableUI
@@ -60,7 +61,18 @@ private class TranslucentCellSelectionTable(
   }
 
   override fun updateUI() {
+    // Changing to Nimbus LAF and back doesn't reset look and feel of JTable completely
+    // https://bugs.openjdk.org/browse/JDK-6788475
+    // Set a temporary ColorUIResource to avoid this issue
+    setSelectionForeground(ColorUIResource(Color.RED))
+    setSelectionBackground(ColorUIResource(Color.RED))
     super.updateUI()
+    // SynthTableUI#uninstallDefaults() restores the default renderers that were
+    // replaced when it was installed, after JTable#updateUI() has updated the UI
+    // of the current default renderers, so update them again here.
+    for (renderer in defaultRenderersByColumnClass.values) {
+      (renderer as? JComponent)?.updateUI()
+    }
     setCellSelectionEnabled(true)
     setShowGrid(false)
     intercellSpacing = Dimension(3, 3)
