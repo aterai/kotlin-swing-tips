@@ -7,6 +7,7 @@ import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import java.awt.event.MouseListener
 import javax.swing.*
+import javax.swing.plaf.ColorUIResource
 import javax.swing.plaf.basic.BasicComboPopup
 import javax.swing.plaf.metal.MetalComboBoxUI
 import javax.swing.table.DefaultTableModel
@@ -46,6 +47,9 @@ fun createUI(): Component {
   }
 
   return JPanel(BorderLayout()).also {
+    val mb = JMenuBar()
+    mb.add(LookAndFeelUtils.createLookAndFeelMenu())
+    EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
     it.add(box, BorderLayout.NORTH)
     it.preferredSize = Dimension(320, 240)
   }
@@ -110,7 +114,7 @@ private class DropdownTable : JTable() {
     val c = super.prepareRenderer(renderer, row, column)
     if (highlighter?.isHighlightedRow(row) == true) {
       c.setForeground(getSelectionForeground())
-      c.setBackground(getSelectionBackground().brighter())
+      c.setBackground(blend(getSelectionBackground(), getBackground()))
     } else if (isRowSelected(row)) {
       c.setForeground(getSelectionForeground())
       c.setBackground(getSelectionBackground())
@@ -122,14 +126,35 @@ private class DropdownTable : JTable() {
   }
 
   override fun updateUI() {
+    // Changing to Nimbus LAF and back doesn't reset look and feel of JTable completely
+    // https://bugs.openjdk.org/browse/JDK-6788475
+    // Set a temporary ColorUIResource to avoid this issue
+    setSelectionForeground(ColorUIResource(Color.RED))
+    setSelectionBackground(ColorUIResource(Color.RED))
     removeMouseListener(highlighter)
     removeMouseMotionListener(highlighter)
     super.updateUI()
+    // SynthTableUI#uninstallDefaults() restores the default renderers that were
+    // replaced when it was installed, after JTable#updateUI() has updated the UI
+    // of the current default renderers, so update them again here.
+    for (renderer in defaultRenderersByColumnClass.values) {
+      (renderer as? JComponent)?.updateUI()
+    }
     highlighter = RowHighlightListener()
     addMouseListener(highlighter)
     addMouseMotionListener(highlighter)
     setSelectionMode(ListSelectionModel.SINGLE_SELECTION)
     getTableHeader().setReorderingAllowed(false)
+  }
+
+  companion object {
+    // Color#brighter() turns a light selection color (such as the one of
+    // MetalLookAndFeel: 184, 207, 229) into white, which is the same as the background
+    private fun blend(c1: Color, c2: Color) = Color(
+      (c1.red + c2.red) / 2,
+      (c1.green + c2.green) / 2,
+      (c1.blue + c2.blue) / 2,
+    )
   }
 }
 
@@ -161,11 +186,11 @@ private class DropdownTableComboBox(
 
   override fun updateUI() {
     super.updateUI()
+    // The JTable is not in the component hierarchy while the dropdown list is hidden,
+    // so SwingUtilities#updateComponentTreeUI(...) does not reach it.
+    // JTable#updateUI() does not update the JTableHeader either,
+    // because the header still has a parent (the JScrollPane of the previous popup)
     EventQueue.invokeLater {
-      // The JTable is not in the component hierarchy while the dropdown list is hidden,
-      // so SwingUtilities#updateComponentTreeUI(...) does not reach it.
-      // JTable#updateUI() does not update the JTableHeader either,
-      // because the header still has a parent (the JScrollPane of the previous popup)
       SwingUtilities.updateComponentTreeUI(table)
       SwingUtilities.updateComponentTreeUI(table.tableHeader)
       setUI(object : MetalComboBoxUI() {
@@ -269,6 +294,54 @@ private class RowHighlightListener : MouseAdapter() {
   override fun mouseExited(e: MouseEvent) {
     highlightedRow = -1
     e.component.repaint()
+  }
+}
+
+private object LookAndFeelUtils {
+  private var lookAndFeel = UIManager.getLookAndFeel().javaClass.name
+
+  fun createLookAndFeelMenu(): JMenu {
+    val menu = JMenu("LookAndFeel")
+    val buttonGroup = ButtonGroup()
+    for (info in UIManager.getInstalledLookAndFeels()) {
+      val b = JRadioButtonMenuItem(info.name, info.className == lookAndFeel)
+      initLookAndFeelAction(info, b)
+      menu.add(b)
+      buttonGroup.add(b)
+    }
+    return menu
+  }
+
+  fun initLookAndFeelAction(
+    info: UIManager.LookAndFeelInfo,
+    b: AbstractButton,
+  ) {
+    val cmd = info.className
+    b.text = info.name
+    b.actionCommand = cmd
+    b.hideActionText = true
+    b.addActionListener { setLookAndFeel(cmd) }
+  }
+
+  @Throws(
+    ClassNotFoundException::class,
+    InstantiationException::class,
+    IllegalAccessException::class,
+    UnsupportedLookAndFeelException::class,
+  )
+  private fun setLookAndFeel(newLookAndFeel: String) {
+    val oldLookAndFeel = lookAndFeel
+    if (oldLookAndFeel != newLookAndFeel) {
+      UIManager.setLookAndFeel(newLookAndFeel)
+      lookAndFeel = newLookAndFeel
+      updateLookAndFeel()
+    }
+  }
+
+  private fun updateLookAndFeel() {
+    for (window in Window.getWindows()) {
+      SwingUtilities.updateComponentTreeUI(window)
+    }
   }
 }
 
