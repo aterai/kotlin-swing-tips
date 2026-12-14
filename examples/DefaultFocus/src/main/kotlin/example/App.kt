@@ -8,21 +8,20 @@ fun createUI(): Component {
   ta.isEditable = false
 
   val field = JTextField()
-  val nb = JButton("NORTH")
-  val sb = JButton("SOUTH")
-  val wb = JButton("WEST")
-  val eb = JButton("EAST")
+  val eastButton = JButton("EAST")
 
   val p = JPanel(BorderLayout(5, 5))
   p.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
-  p.add(nb, BorderLayout.NORTH)
-  p.add(sb, BorderLayout.SOUTH)
-  p.add(wb, BorderLayout.WEST)
-  p.add(eb, BorderLayout.EAST)
+  p.add(JButton("NORTH"), BorderLayout.NORTH)
+  p.add(JButton("SOUTH"), BorderLayout.SOUTH)
+  p.add(JButton("WEST"), BorderLayout.WEST)
+  p.add(eastButton, BorderLayout.EAST)
   p.add(field)
+  // The field is not displayable yet, so calling field.requestFocusInWindow() here has no effect.
+  // Run it after the frame has been packed and shown in main()
   EventQueue.invokeLater {
     field.requestFocusInWindow()
-    p.rootPane.defaultButton = eb
+    p.rootPane.defaultButton = eastButton
   }
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
