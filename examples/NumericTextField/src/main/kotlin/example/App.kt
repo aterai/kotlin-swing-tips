@@ -2,6 +2,7 @@ package example
 
 import java.awt.*
 import java.text.NumberFormat
+import java.text.ParseException
 import javax.swing.*
 import javax.swing.text.AbstractDocument
 import javax.swing.text.AttributeSet
@@ -27,16 +28,15 @@ fun createUI(): Component {
   textField3.text = "3000"
 
   val textField4 = JFormattedTextField()
-  val fmt = NumberFormatter()
-  // formatter.valueClass = java.lang.Integer::class.java
-  (fmt.format as? NumberFormat)?.isGroupingUsed = false
-  textField4.formatterFactory = DefaultFormatterFactory(fmt, fmt, fmt)
+  // A formatter must not be shared between multiple JFormattedTextFields
+  textField4.formatterFactory = DefaultFormatterFactory(makeIntegerFormatter())
   textField4.horizontalAlignment = SwingConstants.RIGHT
   textField4.value = 4000
 
-  val spinner = JSpinner(SpinnerNumberModel(0, 0, Int.MAX_VALUE, 1))
+  // Use Long so that an input larger than Int.MAX_VALUE is rejected instead of overflowing
+  val model = SpinnerNumberModel(5000L, 0L, Int.MAX_VALUE.toLong(), 1L)
+  val spinner = JSpinner(model)
   (spinner.editor as? JSpinner.NumberEditor)?.format?.isGroupingUsed = false
-  spinner.value = 5000
 
   val box = Box.createVerticalBox()
   box.border = BorderFactory.createTitledBorder("TextField")
@@ -76,22 +76,9 @@ private class IntegerDocument : PlainDocument() {
   override fun insertString(
     offset: Int,
     str: String?,
-    attributes: AttributeSet?,
+    attr: AttributeSet?,
   ) {
-    if (str != null) {
-      val newValue: String
-      val length = length
-      newValue = if (length == 0) {
-        str
-      } else {
-        val currentContent = getText(0, length)
-        val currentBuffer = StringBuilder(currentContent)
-        currentBuffer.insert(offset, str)
-        currentBuffer.toString()
-      }
-      checkInput(newValue, offset)
-      super.insertString(offset, str, attributes)
-    }
+    replace(offset, 0, str, attr)
   }
 
   @Throws(BadLocationException::class)
@@ -99,27 +86,24 @@ private class IntegerDocument : PlainDocument() {
     offset: Int,
     length: Int,
   ) {
-    val currentLength = getLength()
-    val currentContent = getText(0, currentLength)
-    val before = currentContent.take(offset)
-    val after = currentContent.substring(length + offset, currentLength)
-    val newValue = before + after
-    checkInput(newValue, offset)
-    super.remove(offset, length)
+    replace(offset, length, "", null)
   }
 
+  // AbstractDocument#replace(...) calls remove(...) and then insertString(...), so validating them
+  // separately would delete the selected text even if the replacement text is rejected
   @Throws(BadLocationException::class)
-  private fun checkInput(
-    proposedValue: String,
+  override fun replace(
     offset: Int,
+    length: Int,
+    text: String?,
+    attrs: AttributeSet?,
   ) {
-    if (proposedValue.isNotEmpty()) {
-      runCatching {
-        proposedValue.toInt()
-      }.onFailure {
-        throw BadLocationException(proposedValue, offset)
-      }
-    }
+    val end = offset + length
+    val before = getText(0, offset)
+    val after = getText(end, getLength() - end)
+    checkInput(before + (text ?: "") + after, offset)
+    super.remove(offset, length)
+    super.insertString(offset, text, attrs)
   }
 }
 
@@ -154,22 +138,41 @@ private class IntegerDocumentFilter : DocumentFilter() {
     attrs: AttributeSet?,
   ) {
     val doc = fb.document
-    val currentLength = doc.length
-    val currentContent = doc.getText(0, currentLength)
-    val before = currentContent.take(offset)
-    val after = currentContent.substring(length + offset, currentLength)
-    val newValue = before + (text ?: "") + after
-    checkInput(newValue)
+    val end = offset + length
+    val before = doc.getText(0, offset)
+    val after = doc.getText(end, doc.length - end)
+    checkInput(before + (text ?: "") + after, offset)
     fb.replace(offset, length, text, attrs)
   }
+}
 
-  @Throws(BadLocationException::class)
-  private fun checkInput(proposedValue: String) {
-    if (proposedValue.isNotEmpty()) {
-      runCatching {
-        proposedValue.toInt()
-      }
-    }
+@Throws(BadLocationException::class)
+private fun checkInput(
+  value: String,
+  offset: Int,
+) {
+  if (value.isNotEmpty() && value.toIntOrNull() == null) {
+    throw BadLocationException(value, offset)
+  }
+}
+
+private fun makeIntegerFormatter(): NumberFormatter {
+  val format = NumberFormat.getIntegerInstance()
+  format.isGroupingUsed = false
+  val formatter = ClampedIntegerFormatter(format)
+  formatter.valueClass = java.lang.Long::class.java
+  return formatter
+}
+
+private class ClampedIntegerFormatter(
+  format: NumberFormat,
+) : NumberFormatter(format) {
+  // If the value class is Integer, NumberFormatter converts the parsed number with
+  // Number#intValue(), which overflows, so parse it as Long and clamp it to the int range
+  @Throws(ParseException::class)
+  override fun stringToValue(text: String?): Any {
+    val value = (super.stringToValue(text) as Number).toLong()
+    return value.coerceIn(Int.MIN_VALUE.toLong(), Int.MAX_VALUE.toLong()).toInt()
   }
 }
 
