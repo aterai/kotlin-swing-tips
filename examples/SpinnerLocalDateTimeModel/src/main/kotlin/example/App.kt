@@ -2,10 +2,12 @@ package example
 
 import java.awt.*
 import java.text.ParseException
+import java.time.DateTimeException
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.chrono.ChronoLocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoField
 import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAccessor
@@ -31,20 +33,17 @@ fun createUI(): Component {
   val end = cal.time
 
   val info = JTextArea()
-  info.append("$date\n")
-  info.append("$start\n")
-  info.append("$end\n")
+  info.appendLog(date, start, end)
 
   val dateFormat = "yyyy/MM/dd"
   val spinner0 = JSpinner(SpinnerDateModel(date, start, end, Calendar.DAY_OF_MONTH))
   spinner0.editor = DateEditor(spinner0, dateFormat)
-  val d = LocalDateTime.now(ZoneId.systemDefault())
-  val s = d.minus(2, ChronoUnit.DAYS)
-  val e = d.plus(7, ChronoUnit.DAYS)
-
-  info.append("$d\n")
-  info.append("$s\n")
-  info.append("$e\n")
+  // Truncate the time because JSpinner.DateEditor("yyyy/MM/dd") commits midnight,
+  // which would otherwise be earlier than the start value on the first day
+  val d = LocalDateTime.now(ZoneId.systemDefault()).truncatedTo(ChronoUnit.DAYS)
+  val s = d.minusDays(2)
+  val e = d.plusDays(7)
+  info.appendLog(d, s, e)
 
   val m = SpinnerDateModel(toDate(d), toDate(s), toDate(e), Calendar.DAY_OF_MONTH)
   val spinner1 = JSpinner(m)
@@ -55,9 +54,9 @@ fun createUI(): Component {
   spinner2.editor = LocalDateTimeEditor(spinner2, formatter)
 
   val p = JPanel(GridLayout(0, 1))
-  p.add(makeTitledPanel("SpinnerDateModel", spinner0))
-  p.add(makeTitledPanel("SpinnerDateModel / toInstant", spinner1))
-  p.add(makeTitledPanel("SpinnerLocalDateTimeModel", spinner2))
+  p.add(createTitledPanel("SpinnerDateModel", spinner0))
+  p.add(createTitledPanel("SpinnerDateModel / toInstant", spinner1))
+  p.add(createTitledPanel("SpinnerLocalDateTimeModel", spinner2))
 
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
@@ -67,10 +66,20 @@ fun createUI(): Component {
   }
 }
 
+private fun JTextArea.appendLog(
+  value: Any,
+  start: Any,
+  end: Any,
+) {
+  append("$value\n")
+  append("$start\n")
+  append("$end\n")
+}
+
 private fun toDate(localDateTime: LocalDateTime) =
   Date.from(localDateTime.atZone(ZoneId.systemDefault()).toInstant())
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   cmp: Component,
 ): Component {
@@ -135,20 +144,20 @@ private class LocalDateTimeEditor(
 
   init {
     val formatter = LocalDateTimeFormatter()
-    EventQueue.invokeLater {
-      formatter.valueClass = LocalDateTime::class.java
-      val ftf = textField
-      runCatching {
-        val maxString = formatter.valueToString(model.start)
-        val minString = formatter.valueToString(model.end)
-        ftf.columns = maxString.length.coerceAtLeast(minString.length)
-      }.onFailure {
-        UIManager.getLookAndFeel().provideErrorFeedback(ftf)
-      }
-      ftf.horizontalAlignment = SwingConstants.LEFT
-      ftf.isEditable = true
-      ftf.formatterFactory = DefaultFormatterFactory(formatter)
+    // Initialize here instead of EventQueue.invokeLater so that pack() uses
+    // the correct columns and format
+    formatter.valueClass = LocalDateTime::class.java
+    val ftf = textField
+    runCatching {
+      val minString = formatter.valueToString(model.start)
+      val maxString = formatter.valueToString(model.end)
+      ftf.columns = minString.length.coerceAtLeast(maxString.length)
+    }.onFailure {
+      UIManager.getLookAndFeel().provideErrorFeedback(ftf)
     }
+    ftf.horizontalAlignment = SwingConstants.LEFT
+    ftf.isEditable = true
+    ftf.formatterFactory = DefaultFormatterFactory(formatter)
   }
 
   private inner class LocalDateTimeFormatter :
@@ -161,20 +170,41 @@ private class LocalDateTimeEditor(
     @Throws(ParseException::class)
     override fun stringToValue(text: String): Any {
       val m = model
-      return runCatching {
-        val ta = dateTimeFormatter.parse(text)
-        var value = m.localDateTime
-        for (field in ChronoField.entries) {
-          if (field.isSupportedBy(value) && ta.isSupported(field)) {
-            value = field.adjustInto(value, ta.getLong(field))
-          }
-        }
-        if (m.start > value || m.end < value) {
-          throw ParseException("$text is out of range", 0)
-        }
-        value
+      val value = try {
+        adjustFields(m.localDateTime, dateTimeFormatter.parse(text))
+      } catch (ex: DateTimeParseException) {
+        throw ParseException(ex.message, ex.errorIndex).apply { initCause(ex) }
+      } catch (ex: DateTimeException) {
+        // e.g. the pattern "MM/dd" and the text "02/29" in a non-leap year
+        throw ParseException(ex.message, 0).apply { initCause(ex) }
       }
+      if (isOutOfRange(value, m)) {
+        throw ParseException("$text is out of range", 0)
+      }
+      return value
     }
+
+    // @see https://tips4java.wordpress.com/2015/04/09/temporal-spinners/
+    private fun adjustFields(
+      base: ChronoLocalDateTime<*>,
+      parsed: TemporalAccessor,
+    ): ChronoLocalDateTime<*> {
+      var value = base
+      // ChronoField is declared roughly from the smallest unit to the largest, so iterate
+      // in reverse to set the year and month before the day. Otherwise, setting the day
+      // to 31 while the current month is February throws a DateTimeException.
+      for (field in ChronoField.entries.reversed()) {
+        if (field.isSupportedBy(value) && parsed.isSupported(field)) {
+          value = field.adjustInto(value, parsed.getLong(field))
+        }
+      }
+      return value
+    }
+
+    private fun isOutOfRange(
+      value: ChronoLocalDateTime<*>,
+      m: SpinnerLocalDateTimeModel,
+    ) = m.start > value || m.end < value
   }
 }
 
