@@ -43,18 +43,15 @@ private enum class Answer {
 private class RadioButtonsPanel : JPanel() {
   private val group = ButtonGroup()
 
+  val buttons: List<AbstractButton>
+    get() = group.elements.toList()
+
+  // Returns null if no button is selected
+  val selectedAnswer: Answer?
+    get() = group.selection?.actionCommand?.let { Answer.valueOf(it) }
+
   init {
     layout = BoxLayout(this, BoxLayout.X_AXIS)
-    initButtons()
-  }
-
-  val selectedActionCommand: String
-    get() = group.selection.actionCommand
-
-  private fun initButtons() {
-    group.clearSelection()
-    group.elements.toList().forEach { group.remove(it) }
-    removeAll()
     for (a in Answer.entries) {
       val b = createButton(a.name)
       add(b)
@@ -63,15 +60,12 @@ private class RadioButtonsPanel : JPanel() {
   }
 
   fun updateSelectedButton(v: Any?) {
+    // Prevent the selection of the previous cell from remaining
+    // when the value is not an Answer
+    group.clearSelection()
     if (v is Answer) {
-      initButtons()
-      for (c in components) {
-        if (c is JRadioButton && v.name == c.getActionCommand()) {
-          c.setSelected(true)
-          break
-        }
-      }
-      // (getComponent(v.ordinal) as? JRadioButton)?.isSelected = true
+      buttons.firstOrNull { it.actionCommand == v.name }?.isSelected = true
+      // buttons[v.ordinal].isSelected = true
     }
   }
 }
@@ -85,7 +79,7 @@ private fun createButton(title: String): JRadioButton {
 }
 
 private class RadioButtonsRenderer : TableCellRenderer {
-  private val renderer = RadioButtonsPanel()
+  private val panel = RadioButtonsPanel()
 
   override fun getTableCellRendererComponent(
     table: JTable,
@@ -94,20 +88,13 @@ private class RadioButtonsRenderer : TableCellRenderer {
     hasFocus: Boolean,
     row: Int,
     column: Int,
-  ) = renderer.also { it.updateSelectedButton(value) }
+  ) = panel.also { it.updateSelectedButton(value) }
 }
 
 private class RadioButtonsEditor :
   AbstractCellEditor(),
   TableCellEditor {
-  private val renderer = RadioButtonsPanel()
-
-  init {
-    val al = ActionListener { fireEditingStopped() }
-    for (c in renderer.components) {
-      (c as? JRadioButton)?.addActionListener(al)
-    }
-  }
+  private var panel: RadioButtonsPanel? = null
 
   override fun getTableCellEditorComponent(
     table: JTable,
@@ -115,9 +102,19 @@ private class RadioButtonsEditor :
     isSelected: Boolean,
     row: Int,
     column: Int,
-  ) = renderer.also { it.updateSelectedButton(value) }
+  ): Component {
+    // Create a new panel for each edit, because WindowsLookAndFeel remembers
+    // the last painted state of each button and would play a fade animation
+    // from the state of the previously edited cell if the buttons were reused
+    val p = RadioButtonsPanel()
+    val al = ActionListener { fireEditingStopped() }
+    p.buttons.forEach { it.addActionListener(al) }
+    p.updateSelectedButton(value)
+    panel = p
+    return p
+  }
 
-  override fun getCellEditorValue() = Answer.valueOf(renderer.selectedActionCommand)
+  override fun getCellEditorValue(): Any? = panel?.selectedAnswer
 }
 
 fun main() {
