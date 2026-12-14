@@ -4,44 +4,26 @@ import java.awt.*
 import javax.swing.*
 
 fun createUI(): Component {
-  val list1 = listOf(
+  // Kotlin does not widen numeric types implicitly, so Byte, Short and Long arguments
+  // select the (Number, Comparable, Comparable, Number) constructor and keep their types
+  val typedModels = listOf(
     SpinnerNumberModel(Byte.MAX_VALUE, 0.toByte(), Byte.MAX_VALUE, 1.toByte()),
     SpinnerNumberModel(Short.MAX_VALUE, 0.toShort(), Short.MAX_VALUE, 1.toShort()),
     SpinnerNumberModel(Int.MAX_VALUE, 0, Int.MAX_VALUE, 1),
-    SpinnerNumberModel(Long.MAX_VALUE, 0L, Long.MAX_VALUE, 1L),
+    createLongModel(Long.MAX_VALUE),
   )
-  val list2 = listOf(
-    SpinnerNumberModel(
-      Byte.MAX_VALUE.toLong(),
-      0.toLong(),
-      Byte.MAX_VALUE.toLong(),
-      1.toLong(),
-    ),
-    SpinnerNumberModel(
-      Short.MAX_VALUE.toLong(),
-      0.toLong(),
-      Short.MAX_VALUE.toLong(),
-      1.toLong(),
-    ),
-    SpinnerNumberModel(
-      Int.MAX_VALUE.toLong(),
-      0.toLong(),
-      Int.MAX_VALUE.toLong(),
-      1,
-    ),
-    SpinnerNumberModel(
-      Long.MAX_VALUE,
-      0.toLong(),
-      Long.MAX_VALUE,
-      1.toLong(),
-    ),
+  val longModels = listOf(
+    createLongModel(Byte.MAX_VALUE.toLong()),
+    createLongModel(Short.MAX_VALUE.toLong()),
+    createLongModel(Int.MAX_VALUE.toLong()),
+    createLongModel(Long.MAX_VALUE),
   )
 
   val box = Box.createVerticalBox()
   val title1 = "Byte, Short, Integer, Long"
-  box.add(createTitledPanel(title1, createSpinnerListPanel(list1)))
+  box.add(createTitledPanel(title1, createSpinnerListPanel(typedModels)))
   val title2 = "Long.valueOf"
-  box.add(createTitledPanel(title2, createSpinnerListPanel(list2)))
+  box.add(createTitledPanel(title2, createSpinnerListPanel(longModels)))
   box.border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
 
   return JPanel(BorderLayout()).also {
@@ -49,6 +31,8 @@ fun createUI(): Component {
     it.preferredSize = Dimension(320, 240)
   }
 }
+
+private fun createLongModel(max: Long) = SpinnerNumberModel(max, 0L, max, 1L)
 
 private fun createSpinnerListPanel(list: List<SpinnerNumberModel>): Box {
   val box = Box.createVerticalBox()
