@@ -1,6 +1,7 @@
 package example
 
 import java.awt.*
+import java.awt.im.InputContext
 import javax.swing.*
 import javax.swing.text.DefaultCaret
 
@@ -21,15 +22,23 @@ fun createUI(): Component {
 }
 
 private class InputContextCaret : DefaultCaret() {
-  private val caretFg = UIManager.getColor("TextArea.caretForeground")
+  private val caretForeground = UIManager.getColor("TextArea.caretForeground")
 
   override fun paint(g: Graphics?) {
     if (isVisible) {
       val c = getComponent()
-      val b = c.getInputContext().isCompositionEnabled
-      c.setCaretColor(if (b) Color.RED else caretFg)
+      val enabled = isCompositionEnabled(c.inputContext)
+      c.setCaretColor(if (enabled) Color.RED else caretForeground)
     }
     super.paint(g)
+  }
+
+  private fun isCompositionEnabled(context: InputContext?) = try {
+    // The context is null while the component is not in a window
+    context?.isCompositionEnabled == true
+  } catch (ex: UnsupportedOperationException) {
+    // No input method is available, or it cannot report its composition state
+    false
   }
 }
 
