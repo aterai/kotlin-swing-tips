@@ -13,33 +13,23 @@ JTableHeader, toggleSortOrder, SPACE(default)
 JTableHeader, selectColumnToLeft, LEFT(default)
 JTableHeader, selectColumnToRight, RIGHT(default)
 JTableHeader, focusTable, ESCAPE(default)
-JTableHeader, ascendant, ctrl UP
-JTableHeader, descendant, ctrl DOWN
+JTableHeader, ascending, ctrl UP
+JTableHeader, descending, ctrl DOWN
 JTableHeader, unsorted, F9
-JTable, F8: focusHeader(default)
-JTable, ascendant, ctrl UP
-JTable, descendant, ctrl DOWN
+JTable, focusHeader, F8(default)
+JTable, ascending, ctrl UP
+JTable, descending, ctrl DOWN
 JTable, unsorted, F9
 """.trimIndent()
 
 fun createUI(): Component {
-  val table = object : JTable(createModel()) {
-    override fun updateUI() {
-      super.updateUI()
-      setCellSelectionEnabled(true)
-      autoCreateRowSorter = true
-      val header = getTableHeader()
-      val cm = header.columnModel
-      val r = ColumnHeaderRenderer()
-      for (i in 0..<cm.columnCount) {
-        cm.getColumn(i).headerRenderer = r
-      }
-      cm.selectionModel.addListSelectionListener { header.repaint() }
-    }
-  }
-  initMap(table, "ascendant", "ctrl UP", SortOrder.ASCENDING)
-  initMap(table, "descendant", "ctrl DOWN", SortOrder.DESCENDING)
-  initMap(table, "unsorted", "F9", SortOrder.UNSORTED)
+  val table = JTable(createModel())
+  table.cellSelectionEnabled = true
+  table.autoCreateRowSorter = true
+  initHeaderRenderer(table.tableHeader)
+  addSortAction(table, "ascending", "ctrl UP", SortOrder.ASCENDING)
+  addSortAction(table, "descending", "ctrl DOWN", SortOrder.DESCENDING)
+  addSortAction(table, "unsorted", "F9", SortOrder.UNSORTED)
   return JPanel(GridLayout(2, 1)).also {
     it.add(JScrollPane(table))
     it.add(JScrollPane(JTextArea(help)))
@@ -61,25 +51,34 @@ private fun createModel(): TableModel {
   }
 }
 
-private fun initMap(table: JTable, key: String, ks: String, order: SortOrder) {
-  val a = object : AbstractAction() {
-    override fun actionPerformed(e: ActionEvent) {
-      columnSort(e, order)
-    }
+private fun initHeaderRenderer(header: JTableHeader) {
+  val cm = header.columnModel
+  // All columns share one renderer, so it always holds the last focused column
+  val r = ColumnHeaderRenderer()
+  for (i in 0..<cm.columnCount) {
+    cm.getColumn(i).headerRenderer = r
   }
-  table.actionMap.put(key, a)
-  val im1 = table.getInputMap(JComponent.WHEN_FOCUSED)
-  im1.put(KeyStroke.getKeyStroke(ks), key)
-  val header = table.tableHeader
-  header.actionMap.put(key, a)
-  val im2 = header.getInputMap(JComponent.WHEN_FOCUSED)
-  im2.put(KeyStroke.getKeyStroke(ks), key)
+  cm.selectionModel.addListSelectionListener { header.repaint() }
 }
 
-private fun columnSort(e: ActionEvent, order: SortOrder) {
+private fun addSortAction(table: JTable, key: String, ks: String, order: SortOrder) {
+  val action = object : AbstractAction() {
+    override fun actionPerformed(e: ActionEvent) {
+      sortSelectedColumn(e, order)
+    }
+  }
+  val keyStroke = KeyStroke.getKeyStroke(ks)
+  for (c in listOf<JComponent>(table, table.tableHeader)) {
+    c.actionMap.put(key, action)
+    c.getInputMap(JComponent.WHEN_FOCUSED).put(keyStroke, key)
+  }
+}
+
+private fun sortSelectedColumn(e: ActionEvent, order: SortOrder) {
   val src = e.source
   if (src is JTable) {
     src.tableHeader?.also {
+      // Synchronize the selected column of the header with the table
       src.actionMap["focusHeader"].actionPerformed(e)
       sort(src, src.selectedColumn, order)
       val cmd = "focusTable"
@@ -91,10 +90,13 @@ private fun columnSort(e: ActionEvent, order: SortOrder) {
   }
 }
 
-private fun sort(table: JTable, col: Int, order: SortOrder) {
+private fun sort(table: JTable, viewColumn: Int, order: SortOrder) {
   val rowSorter = table.rowSorter
-  if (rowSorter != null && col >= 0) {
-    rowSorter.sortKeys = listOf(RowSorter.SortKey(col, order))
+  if (rowSorter != null && viewColumn >= 0) {
+    // SortKey requires a model index, which differs from the view index
+    // after the columns have been reordered
+    val modelColumn = table.convertColumnIndexToModel(viewColumn)
+    rowSorter.sortKeys = listOf(RowSorter.SortKey(modelColumn, order))
   }
 }
 
