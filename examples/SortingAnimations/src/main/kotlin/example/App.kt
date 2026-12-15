@@ -6,9 +6,12 @@ import java.awt.event.ItemListener
 import java.util.Collections
 import java.util.concurrent.ExecutionException
 import javax.swing.*
+import javax.swing.Timer
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
 
-private val DOT_COLOR = Color.BLACK
-private val MARKER_COLOR = Color.RED
 private const val MIN_NUMBER = 50
 private const val MAX_NUMBER = 500
 private val plotArea = Rectangle(5, 5, 310, 170)
@@ -21,13 +24,8 @@ private val numberModel = SpinnerNumberModel(150, MIN_NUMBER, MAX_NUMBER, 10)
 private val numberSpinner = JSpinner(numberModel)
 private val startButton = JButton("Start")
 private val cancelButton = JButton("Cancel")
-private val canvas = object : JPanel() {
-  override fun paintComponent(g: Graphics) {
-    super.paintComponent(g)
-    drawDots(g)
-  }
-}
-private var worker: SwingWorker<String, Rectangle>? = null
+private val canvas = SortingCanvas(plotArea, array)
+private var worker: SwingWorker<String, DotTrail>? = null
 private var needsRegeneration = false
 
 fun createUI(): Component {
@@ -47,7 +45,6 @@ fun createUI(): Component {
   distributionCombo.addItemListener(listener)
   algorithmCombo.addItemListener(listener)
   numberSpinner.addChangeListener { resetArray() }
-  canvas.background = Color.WHITE
 
   val box1 = Box.createHorizontalBox().also {
     it.border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
@@ -78,15 +75,6 @@ fun createUI(): Component {
   }
 }
 
-private fun drawDots(g: Graphics) {
-  val size = array.size
-  for (i in 0..<size) {
-    val r = SortingTask.getDotBounds(plotArea, size, i, array[i])
-    g.color = if (i % 5 == 0) MARKER_COLOR else DOT_COLOR
-    g.drawOval(r.x, r.y, r.width, r.height)
-  }
-}
-
 private fun setComponentsEnabled(enabled: Boolean) {
   cancelButton.isEnabled = !enabled
   startButton.isEnabled = enabled
@@ -105,23 +93,23 @@ private fun generateArray() {
 private fun resetArray() {
   generateArray()
   canvas.toolTipText = null
-  canvas.repaint()
+  canvas.clearEffects()
 }
 
 private fun startSorting() {
   // The previous run has already sorted (or partially sorted) the array
   if (needsRegeneration) {
     generateArray()
-    canvas.repaint()
   }
+  canvas.clearEffects()
   needsRegeneration = true
   setComponentsEnabled(false)
   canvas.toolTipText = null
   val algorithm = algorithmCombo.getItemAt(algorithmCombo.selectedIndex)
   worker = object : SortingTask(algorithm, array, plotArea) {
-    override fun process(chunks: List<Rectangle>) {
+    override fun process(chunks: List<DotTrail>) {
       if (canvas.isDisplayable && !isCancelled) {
-        chunks.forEach(canvas::repaint)
+        canvas.addTrails(chunks)
       } else {
         cancel(true)
       }
@@ -132,9 +120,150 @@ private fun startSorting() {
         setComponentsEnabled(true)
         canvas.toolTipText = getDoneMessage()
         canvas.repaint()
+        if (!isCancelled) {
+          canvas.startWave()
+        }
       }
     }
   }.also { it.execute() }
+}
+
+private class SortingCanvas(
+  private val plotArea: Rectangle,
+  private val array: List<Double>,
+) : JPanel() {
+  private val trails = mutableListOf<DotTrail>()
+  private val animator = Timer(FRAME_DELAY) { updateEffects() }
+
+  // Position of the light wave relative to the width of the plot area
+  private var waveCenter = WAVE_END
+
+  override fun updateUI() {
+    super.updateUI()
+    background = Color.BLACK
+  }
+
+  override fun paintComponent(g: Graphics) {
+    super.paintComponent(g)
+    val g2 = g.create() as? Graphics2D ?: return
+    g2.setRenderingHint(
+      RenderingHints.KEY_ANTIALIASING,
+      RenderingHints.VALUE_ANTIALIAS_ON,
+    )
+    trails.forEach { it.paint(g2) }
+    drawDots(g2)
+    g2.dispose()
+  }
+
+  private fun drawDots(g2: Graphics2D) {
+    val size = array.size
+    for (i in 0..<size) {
+      val value = array[i]
+      val r = SortingTask.getDotBounds(plotArea, size, i, value)
+      val intensity = getWaveIntensity(i / size.toDouble())
+      val grow = (intensity * WAVE_GROWTH / 2.0).roundToInt()
+      r.grow(grow, grow)
+      g2.color = getDotColor(value, intensity)
+      g2.fillOval(r.x, r.y, r.width, r.height)
+    }
+  }
+
+  // 1.0 at the center of the wave, 0.0 outside its radius
+  private fun getWaveIntensity(position: Double): Double {
+    val d = abs(position - waveCenter) / WAVE_RADIUS
+    return if (d < 1.0) (1.0 + cos(PI * d)) / 2.0 else 0.0
+  }
+
+  fun addTrails(list: List<DotTrail>) {
+    trails.addAll(list)
+    list.forEach { repaint(it.getBounds()) }
+    animator.start()
+  }
+
+  fun startWave() {
+    waveCenter = WAVE_START
+    animator.start()
+  }
+
+  fun clearEffects() {
+    animator.stop()
+    trails.clear()
+    waveCenter = WAVE_END
+    repaint()
+  }
+
+  private fun updateEffects() {
+    // Repaint the expired trails as well to erase them
+    trails.forEach { repaint(it.getBounds()) }
+    trails.removeIf { it.fade() }
+    val waving = waveCenter < WAVE_END
+    if (waving) {
+      waveCenter += WAVE_STEP
+      repaint()
+    }
+    if (!waving && trails.isEmpty()) {
+      animator.stop()
+    }
+  }
+
+  companion object {
+    private const val FRAME_DELAY = 16
+    private const val WAVE_STEP = .02
+    private const val WAVE_RADIUS = .15
+    private const val WAVE_START = -WAVE_RADIUS
+    private const val WAVE_END = 1.0 + WAVE_RADIUS
+    private const val WAVE_GROWTH = 6
+
+    fun getDotColor(value: Double, whiteness: Double): Color {
+      // Limit the hue range so that the minimum and maximum values are not both red
+      val hue = (value * .8).toFloat()
+      val saturation = (.8 * (1.0 - whiteness)).toFloat()
+      return Color.getHSBColor(hue, saturation, 1f)
+    }
+  }
+}
+
+// A streak of light left behind by a dot that moved horizontally
+private class DotTrail(
+  private val from: Rectangle,
+  private val to: Rectangle,
+  private val color: Color,
+) {
+  private var life = LIFETIME
+
+  fun getBounds(): Rectangle {
+    val r = from.union(to)
+    // Margin for antialiasing
+    r.grow(1, 1)
+    return r
+  }
+
+  // Returns true when the trail has completely faded out
+  fun fade(): Boolean {
+    life--
+    return life <= 0
+  }
+
+  fun paint(g2: Graphics2D) {
+    val rgb = color.rgb and 0xFF_FF_FF
+    val alpha = 255 * life / LIFETIME
+    val head = Color((alpha shl 24) or rgb, true)
+    val tail = Color(rgb, true)
+    g2.paint =
+      GradientPaint(
+        from.x.toFloat(),
+        from.y.toFloat(),
+        tail,
+        to.x.toFloat(),
+        to.y.toFloat(),
+        head,
+      )
+    g2.fill(from.union(to))
+  }
+
+  companion object {
+    private const val LIFETIME = 25
+  }
 }
 
 private enum class SortAlgorithm(
@@ -199,7 +328,7 @@ private open class SortingTask(
   private val algorithm: SortAlgorithm,
   private val array: MutableList<Double>,
   area: Rectangle,
-) : SwingWorker<String, Rectangle>() {
+) : SwingWorker<String, DotTrail>() {
   private val area = Rectangle(area)
 
   @Throws(InterruptedException::class)
@@ -234,21 +363,19 @@ private open class SortingTask(
     if (isCancelled) {
       throw InterruptedException()
     }
-    // erase the dots at their old positions...
-    publishDirtyRegion(i)
-    publishDirtyRegion(j)
     Collections.swap(array, i, j)
-    // ...and draw them at their new positions
-    publishDirtyRegion(i)
-    publishDirtyRegion(j)
+    // The bounds of a trail cover the dot at both its old and new positions
+    publishTrail(i, j)
+    publishTrail(j, i)
     Thread.sleep(DELAY)
   }
 
-  private fun publishDirtyRegion(index: Int) {
-    val r = getDotBounds(area, array.size, index, array[index])
-    // Graphics#drawOval(x, y, w, h) covers (w + 1) x (h + 1) pixels
-    r.setSize(r.width + 1, r.height + 1)
-    publish(r)
+  private fun publishTrail(from: Int, to: Int) {
+    val size = array.size
+    val value = array[to]
+    val src = getDotBounds(area, size, from, value)
+    val dst = getDotBounds(area, size, to, value)
+    publish(DotTrail(src, dst, SortingCanvas.getDotColor(value, 0.0)))
   }
 
   // Sorting Algorithms
