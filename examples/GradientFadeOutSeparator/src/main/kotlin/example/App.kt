@@ -12,13 +12,13 @@ fun createUI(): Component {
   mb.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(BorderLayout()).also {
     EventQueue.invokeLater { it.rootPane.setJMenuBar(mb) }
-    it.add(makeVerticalBox(), BorderLayout.NORTH)
-    it.add(makeHorizontalBox(), BorderLayout.EAST)
+    it.add(createVerticalBox(), BorderLayout.NORTH)
+    it.add(createHorizontalBox(), BorderLayout.EAST)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeVerticalBox(): Box {
+private fun createVerticalBox(): Box {
   val box = Box.createVerticalBox()
   box.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10))
   box.add(Box.createVerticalStrut(10))
@@ -33,7 +33,7 @@ private fun makeVerticalBox(): Box {
   return box
 }
 
-private fun makeHorizontalBox(): Box {
+private fun createHorizontalBox(): Box {
   val box = Box.createHorizontalBox()
   box.setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10))
   box.add(Box.createHorizontalStrut(10))
@@ -54,18 +54,18 @@ private class GradientFadeOutSeparator(
 }
 
 private class GradientSeparatorUI : BasicSeparatorUI() {
-  private var backgroundColor: Color? = null
-  private var shadowColor: Color? = null
-  private var highlightColor: Color? = null
+  private var background: Color? = null
+  private var shadow: Color? = null
+  private var highlight: Color? = null
 
   private fun updateColors(c: Component) {
     val bgc = c.getBackground()
-    val c1 = UIManager.getColor("Panel.background")
-    backgroundColor = c1 as? ColorUIResource ?: bgc
-    val c2 = UIManager.getColor("Separator.shadow")
-    shadowColor = c2 as? ColorUIResource ?: bgc.darker()
-    val c3 = UIManager.getColor("Separator.highlight")
-    highlightColor = c3 as? ColorUIResource ?: bgc.brighter()
+    val panelBg = UIManager.getColor("Panel.background")
+    background = panelBg as? ColorUIResource ?: bgc
+    val shadowColor = UIManager.getColor("Separator.shadow")
+    shadow = shadowColor as? ColorUIResource ?: bgc.darker()
+    val highlightColor = UIManager.getColor("Separator.highlight")
+    highlight = highlightColor as? ColorUIResource ?: bgc.brighter()
   }
 
   override fun installUI(c: JComponent) {
@@ -74,31 +74,45 @@ private class GradientSeparatorUI : BasicSeparatorUI() {
   }
 
   override fun paint(g: Graphics, c: JComponent?) {
-    if (c is JSeparator) {
+    // Paint inside the border insets
+    val r = SwingUtilities.calculateInnerArea(c, null)
+    // RadialGradientPaint throws an IllegalArgumentException if the radius is not positive
+    if (c is JSeparator && r != null && !r.isEmpty) {
       val g2 = g.create() as? Graphics2D ?: return
-      val r = SwingUtilities.calculateInnerArea(c, null)
-      val centerX = r.centerX.toFloat()
-      val centerY = r.centerY.toFloat()
-      val center = Point2D.Float(centerX, centerY)
-      val radius = max(r.width, r.height).toFloat()
-      val dist = floatArrayOf(.1f, .6f)
-      val colors1 = arrayOf(shadowColor, backgroundColor)
-      val p1 = RadialGradientPaint(center, radius, dist, colors1)
-      val colors2 = arrayOf(highlightColor, backgroundColor)
-      val p2 = RadialGradientPaint(center, radius, dist, colors2)
+      val shadowPaint = createFadeOutPaint(r, shadow)
+      val highlightPaint = createFadeOutPaint(r, highlight)
       if (c.orientation == SwingConstants.HORIZONTAL) {
-        g2.paint = p1
-        g2.fillRect(0, 0, r.width, 1)
-        g2.paint = p2
-        g2.fillRect(0, 1, r.width, 1)
+        g2.paint = shadowPaint
+        g2.fillRect(r.x, r.y, r.width, 1)
+        g2.paint = highlightPaint
+        g2.fillRect(r.x, r.y + 1, r.width, 1)
       } else {
-        g2.paint = p1
-        g2.fillRect(0, 0, 1, r.height)
-        g2.paint = p2
-        g2.fillRect(1, 0, 1, r.height)
+        g2.paint = shadowPaint
+        g2.fillRect(r.x, r.y, 1, r.height)
+        g2.paint = highlightPaint
+        g2.fillRect(r.x + 1, r.y, 1, r.height)
       }
       g2.dispose()
     }
+  }
+
+  private fun createFadeOutPaint(r: Rectangle, color: Color?): Paint {
+    val center = Point2D.Double(r.centerX, r.centerY)
+    // The radius is the full length of the line, so both ends are at the fraction 0.5
+    val radius = max(r.width, r.height).toFloat()
+    // Same as {0f, .1f, .6f, 1f} with {color, color, background, background}
+    val fractions = floatArrayOf(.1f, .6f)
+    val colors = arrayOf(color, background)
+    return RadialGradientPaint(center, radius, fractions, colors)
+  }
+
+  override fun getPreferredSize(c: JComponent): Dimension {
+    // BasicSeparatorUI ignores the border insets, so the line would be hidden by a Border
+    val d = super.getPreferredSize(c)
+    val i = c.insets
+    d.width += i.left + i.right
+    d.height += i.top + i.bottom
+    return d
   }
 }
 
