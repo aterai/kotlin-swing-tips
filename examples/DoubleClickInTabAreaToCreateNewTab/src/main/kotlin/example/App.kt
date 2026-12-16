@@ -12,9 +12,9 @@ fun createUI(): Component {
   val addAction = object : AbstractAction() {
     override fun actionPerformed(e: ActionEvent) {
       (e.source as? JTabbedPane)?.also {
-        val cnt = it.tabCount
-        it.addTab("Untitled-$cnt", JScrollPane(JTextArea()))
-        it.selectedIndex = cnt
+        val count = it.tabCount
+        it.addTab("Untitled-$count", JScrollPane(JTextArea()))
+        it.selectedIndex = count
       }
     }
   }
@@ -29,7 +29,11 @@ fun createUI(): Component {
   val removeAction = object : AbstractAction() {
     override fun actionPerformed(e: ActionEvent) {
       (e.source as? JTabbedPane)?.also {
-        it.remove(it.selectedIndex)
+        val idx = it.selectedIndex
+        // The selected index is -1 when all tabs have already been closed
+        if (idx >= 0) {
+          it.removeTabAt(idx)
+        }
       }
     }
   }
@@ -43,13 +47,11 @@ fun createUI(): Component {
     override fun mouseClicked(e: MouseEvent) {
       val leftButton = SwingUtilities.isLeftMouseButton(e)
       val doubleClick = e.clickCount >= 2
-      val tabs = e.component as? JTabbedPane ?: return
-      val idx = tabs.indexAtLocation(e.x, e.y)
-      val r = getTabAreaBounds(tabs)
-      val b = idx < 0 && r.contains(e.point)
-      if (leftButton && doubleClick && b) {
-        tabs.actionMap[addKey]?.also { a ->
-          a.actionPerformed(ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, addKey))
+      val tabs = e.component as? JTabbedPane
+      if (leftButton && doubleClick && tabs != null) {
+        val onTab = tabs.indexAtLocation(e.x, e.y) >= 0
+        if (!onTab && getTabAreaBounds(tabs).contains(e.point)) {
+          performTabAction(tabs, addKey)
         }
       }
     }
@@ -60,34 +62,51 @@ fun createUI(): Component {
   }
 }
 
+fun performTabAction(
+  tabs: JTabbedPane,
+  key: String,
+) {
+  tabs.actionMap[key]?.also {
+    it.actionPerformed(ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, key))
+  }
+}
+
 private fun getTabAreaBounds(tabbedPane: JTabbedPane): Rectangle {
   val r = SwingUtilities.calculateInnerArea(tabbedPane, null)
-  val cr = tabbedPane.selectedComponent?.bounds ?: Rectangle()
-  val i1 = UIManager.getInsets("TabbedPane.tabAreaInsets")
-  val i2 = UIManager.getInsets("TabbedPane.contentBorderInsets")
+  // If there are no tabs, the entire area is treated as the tab area
+  val cr = tabbedPane.selectedComponent?.bounds ?: return r
+  // tabAreaInsets is defined for the TOP placement and is rotated by the UI,
+  // so its top is always the outer edge and its bottom the content side
+  val tabInsets = getUiInsets("TabbedPane.tabAreaInsets")
+  val contentInsets = getUiInsets("TabbedPane.contentBorderInsets")
+  val tabMargin = tabInsets.top + tabInsets.bottom
   when (tabbedPane.tabPlacement) {
     SwingConstants.TOP -> {
-      r.height -= cr.height + i1.top + i1.bottom + i2.top + i2.bottom
-      r.y += i1.top
+      r.height -= cr.height + tabMargin + contentInsets.top + contentInsets.bottom
+      r.y += tabInsets.top
     }
 
     SwingConstants.BOTTOM -> {
-      r.height -= cr.height + i1.top + i1.bottom + i2.top + i2.bottom
-      r.y += cr.y + cr.height + i1.bottom + i2.bottom
+      r.height -= cr.height + tabMargin + contentInsets.top + contentInsets.bottom
+      r.y = cr.y + cr.height + contentInsets.bottom + tabInsets.bottom
     }
 
     SwingConstants.LEFT -> {
-      r.width -= cr.width + i1.top + i1.bottom + i2.left + i2.right
-      r.x += i1.top
+      r.width -= cr.width + tabMargin + contentInsets.left + contentInsets.right
+      r.x += tabInsets.top
     }
 
     SwingConstants.RIGHT -> {
-      r.width -= cr.width + i1.top + i1.bottom + i2.left + i2.right
-      r.x += cr.x + cr.width + i1.bottom + i2.right
+      r.width -= cr.width + tabMargin + contentInsets.left + contentInsets.right
+      r.x = cr.x + cr.width + contentInsets.right + tabInsets.bottom
     }
   }
   return r
 }
+
+// Synth-based LookAndFeels such as Nimbus may not define these insets
+private fun getUiInsets(key: String): Insets =
+  UIManager.getInsets(key) ?: Insets(0, 0, 0, 0)
 
 private class TabbedPanePopupMenu : JPopupMenu() {
   private val removeTab: JMenuItem
@@ -97,26 +116,12 @@ private class TabbedPanePopupMenu : JPopupMenu() {
   init {
     val addTab = add("New tab")
     addTab.actionCommand = "AddTab"
-    addTab.addActionListener { e ->
-      (invoker as? JTabbedPane)?.also { tabs ->
-        val key = e.actionCommand
-        tabs.actionMap[key]?.also {
-          it.actionPerformed(ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, key))
-        }
-      }
-    }
+    addTab.addActionListener { performTabAction(it) }
     addSeparator()
 
     removeTab = add("Close")
     removeTab.actionCommand = "RemoveTab"
-    removeTab.addActionListener { e ->
-      (invoker as? JTabbedPane)?.also { tabs ->
-        val key = e.actionCommand
-        tabs.actionMap[key]?.also {
-          it.actionPerformed(ActionEvent(tabs, ActionEvent.ACTION_PERFORMED, key))
-        }
-      }
-    }
+    removeTab.addActionListener { performTabAction(it) }
     addSeparator()
 
     closeAll = add("Close all")
@@ -129,11 +134,15 @@ private class TabbedPanePopupMenu : JPopupMenu() {
       (invoker as? JTabbedPane)?.also {
         val idx = it.selectedIndex
         val title = it.getTitleAt(idx)
-        val cmp = it.getComponentAt(idx)
+        val content = it.getComponentAt(idx)
         it.removeAll()
-        it.addTab(title, cmp)
+        it.addTab(title, content)
       }
     }
+  }
+
+  private fun performTabAction(e: ActionEvent) {
+    (invoker as? JTabbedPane)?.also { performTabAction(it, e.actionCommand) }
   }
 
   override fun show(
