@@ -8,24 +8,25 @@ import javax.swing.plaf.basic.BasicToolBarUI
 
 fun createUI(): Component {
   val menuBar = JMenuBar()
-  menuBar.add(makeMenu("JMenu 1"))
+  menuBar.add(createMenu("JMenu 1"))
 
-  val menu2 = makeMenu("JMenu 2")
+  val menu2 = createMenu("JMenu 2")
   menu2.addMenuListener(object : MenuListener {
     private fun isFloating(menu: JMenu): Boolean {
       val c = SwingUtilities.getAncestorOfClass(JToolBar::class.java, menu)
+      // The ToolBarUI is not always a BasicToolBarUI, so check it before casting
       return c is JToolBar && (c.ui as? BasicToolBarUI)?.isFloating == true
     }
 
     override fun menuSelected(e: MenuEvent) {
       val menu = e.source
       if (menu is JMenu && menu.isTopLevelMenu && !isFloating(menu)) {
-        val d = menu.preferredSize
-        val p = menu.location
         val cp = menu.rootPane.contentPane
-        val pt = SwingUtilities.convertPoint(menu.parent, p, cp)
-        pt.y += d.height * 2
-        if (!cp.bounds.contains(pt)) {
+        // A point one menu height below the bottom of the JMenu, in content pane coordinates
+        val pt = SwingUtilities.convertPoint(menu, 0, menu.height * 2, cp)
+        // Use Component#contains(Point) instead of bounds.contains(...) because
+        // the bounds are in the parent (JLayeredPane) coordinate system
+        if (!cp.contains(pt)) {
           EventQueue.invokeLater {
             val popup = menu.popupMenu
             val bounds = popup.bounds
@@ -59,7 +60,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeMenu(title: String): JMenu {
+private fun createMenu(title: String): JMenu {
   val menu = JMenu(title)
   menu.add("1")
   menu.add("22")
