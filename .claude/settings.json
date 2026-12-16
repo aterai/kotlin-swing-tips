@@ -6,7 +6,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r '.tool_input.file_path // .tool_response.filePath // empty' | tr -d '\\r'); case \"$f\" in *.kt) ;; *) exit 0 ;; esac; ex=$(printf '%s' \"$f\" | sed -E 's#.*[/\\\\]examples[/\\\\]([^/\\\\]+)[/\\\\].*#\\1#'); if [ \"$ex\" = \"$f\" ]; then exit 0; fi; dir=\"examples/$ex\"; if [ ! -d \"$dir\" ]; then exit 0; fi; out=$(gradle clean compileKotlin -q --project-dir \"$dir\" 2>&1); rc=$?; if [ $rc -ne 0 ]; then echo \"$out\" >&2; exit 2; fi; ktlint \"$dir/**/*.kt\" --format >/dev/null 2>&1; exit 0",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/kotlin-check.sh\"",
             "statusMessage": "Compiling and formatting the example (gradle + ktlint)...",
             "timeout": 120
           }
