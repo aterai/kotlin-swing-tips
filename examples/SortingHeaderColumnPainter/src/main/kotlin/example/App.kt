@@ -15,16 +15,17 @@ fun createUI(): Component {
   val tabs = JTabbedPane()
   tabs.addTab("HeaderRenderer", JScrollPane(table1))
   tabs.addTab("JLayer", JLayer(JScrollPane(table2), SortingLayerUI()))
-  val btn = JButton("clear SortKeys")
-  btn.addActionListener {
-    listOf(table1, table2).forEach { it.rowSorter.sortKeys = null }
+  val tables = listOf(table1, table2)
+  val button = JButton("clear SortKeys")
+  button.addActionListener {
+    tables.forEach { it.rowSorter.sortKeys = null }
   }
   val mb = JMenuBar()
   mb.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(BorderLayout()).also {
     EventQueue.invokeLater { it.rootPane.setJMenuBar(mb) }
     it.add(tabs)
-    it.add(btn, BorderLayout.SOUTH)
+    it.add(button, BorderLayout.SOUTH)
     it.preferredSize = Dimension(320, 240)
   }
 }
@@ -72,11 +73,18 @@ private class ColumnHeaderRenderer : TableCellRenderer {
     row: Int,
     column: Int,
   ): Component {
-    val r = table.getTableHeader().defaultRenderer
-    val b = isSortingColumn(table, column) || isSelected
-    val c = r.getTableCellRendererComponent(table, value, b, hasFocus, row, column)
-    if (b) {
-      c.setBackground(SORTING_BGC)
+    val renderer = table.getTableHeader().defaultRenderer
+    val highlighted = isSortingColumn(table, column) || isSelected
+    val c = renderer.getTableCellRendererComponent(
+      table,
+      value,
+      highlighted,
+      hasFocus,
+      row,
+      column,
+    )
+    if (highlighted) {
+      c.background = SORTING_COLOR
     }
     return c
   }
@@ -88,7 +96,7 @@ private class ColumnHeaderRenderer : TableCellRenderer {
     ?: false
 
   companion object {
-    private val SORTING_BGC = Color(0xA4_CF_EF)
+    private val SORTING_COLOR = Color(0xA4_CF_EF)
   }
 }
 
@@ -124,7 +132,7 @@ private class SortingLayerUI : LayerUI<JScrollPane>() {
         ?: Rectangle()
       if (!r.isEmpty) {
         val g2 = g.create() as? Graphics2D ?: return
-        g2.paint = Color(0x64_FE_AE_FF, true)
+        g2.paint = UNDERLINE_COLOR
         g2.fill(r)
         g2.dispose()
       }
@@ -153,11 +161,16 @@ private class SortingLayerUI : LayerUI<JScrollPane>() {
       ?.let { table.convertColumnIndexToView(it.column) }
       ?: -1
     return if (sortingColumn >= 0) {
+      val header = table.getTableHeader()
       val r = getSortingRect(table, sortingColumn)
       val h = r.height / 6
       r.y += r.height - h
       r.height = h
-      SwingUtilities.convertRectangle(table.getTableHeader(), r, layer)
+      // Clip to the visible area of the header so that the underline is not painted
+      // outside the column header viewport when the table is scrolled horizontally
+      // or the sorting column is dragged out of the header
+      val visible = r.intersection(header.visibleRect)
+      SwingUtilities.convertRectangle(header, visible, layer)
     } else {
       Rectangle()
     }
@@ -175,6 +188,10 @@ private class SortingLayerUI : LayerUI<JScrollPane>() {
       }
     }
     return r
+  }
+
+  companion object {
+    private val UNDERLINE_COLOR = Color(0x64_FE_AE_FF, true)
   }
 }
 
