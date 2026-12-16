@@ -87,37 +87,8 @@ private class CalendarTable : JTable() {
 }
 
 private class CalendarTableRenderer : TableCellRenderer {
-  private val renderer = JPanel(FlowLayout(FlowLayout.LEADING))
-  private val label = object : JLabel("", CENTER) {
-    override fun getPreferredSize() = super.getPreferredSize()?.also {
-      it.width = 18
-    }
-
-    override fun paintComponent(g: Graphics) {
-      val g2 = g.create() as? Graphics2D ?: return
-      g2.setRenderingHint(
-        RenderingHints.KEY_ANTIALIASING,
-        RenderingHints.VALUE_ANTIALIAS_ON,
-      )
-      g2.paint = background
-      g2.fill(getShape())
-      g2.dispose()
-      super.paintComponent(g)
-    }
-
-    private fun getShape(): Shape {
-      val dx = 0.0
-      val dy = 0.0
-      val dw = size.width - 1.0
-      val dh = size.height - 1.0
-      return if (background == Color.BLUE) {
-        Ellipse2D.Double(dx, dy, dw, dh)
-      } else {
-        val arc = 5.0
-        RoundRectangle2D.Double(dx, dy, dw, dh, arc, arc)
-      }
-    }
-  }
+  private val renderer = JPanel(FlowLayout(FlowLayout.LEADING, 1, 1))
+  private val label = EnclosedLabel()
 
   override fun getTableCellRendererComponent(
     table: JTable,
@@ -131,48 +102,123 @@ private class CalendarTableRenderer : TableCellRenderer {
     renderer.removeAll()
     renderer.add(label)
     label.isOpaque = false
-    if (value is LocalDate) {
-      label.text = "<html><b>" + value.dayOfMonth.toString()
-      label.border = BorderFactory.createEmptyBorder(2, 0, 3, 1)
-      val m1 = YearMonth.from(value).monthValue
-      val m2 = YearMonth.from(currentLocalDate).monthValue
-      val isSameMonth = m1 == m2
-      when {
-        isSameMonth && value.dayOfWeek == DayOfWeek.SUNDAY -> {
-          label.foreground = table.background
-          label.background = table.foreground
-        }
-
-        isSameMonth && value.dayOfWeek == DayOfWeek.SATURDAY -> {
-          label.foreground = table.background
-          label.background = Color.BLUE
-        }
-
-        isSameMonth -> {
-          label.background = table.background
-          label.foreground = table.foreground
-        }
-
-        else -> {
-          label.background = table.background
-          label.foreground = Color.GRAY
-          label.text = value.dayOfMonth.toString()
-        }
-      }
-      when {
-        selected -> renderer.background = table.selectionBackground
-        value.isEqual(realLocalDate) -> renderer.background = Color(0xDC_FF_DC)
-        else -> renderer.background = getDayOfWeekColor(table, value.dayOfWeek)
+    val current = currentLocalDate
+    if (value is LocalDate && current != null) {
+      val inMonth = YearMonth.from(value) == YearMonth.from(current)
+      updateEnclosedLabel(table, value, inMonth, selected)
+      renderer.background = when {
+        selected -> table.selectionBackground
+        value.isEqual(realLocalDate) -> TODAY_BGC
+        else -> getDayOfWeekColor(table, value.dayOfWeek)
       }
     }
     return renderer
   }
 
-  private fun getDayOfWeekColor(table: JTable, dow: DayOfWeek) = when (dow) {
-    DayOfWeek.SUNDAY -> Color(0xFF_DC_DC)
-    DayOfWeek.SATURDAY -> Color(0xDC_DC_FF)
-    else -> table.background
+  private fun updateEnclosedLabel(
+    table: JTable,
+    d: LocalDate,
+    inMonth: Boolean,
+    selected: Boolean,
+  ) {
+    val txt = d.dayOfMonth.toString()
+    label.text = if (inMonth) "<html><b>$txt" else txt
+    val shape = if (inMonth) getEnclosedShape(d) else EnclosedShape.NONE
+    label.enclosedShape = shape
+    // The label background is only used to fill the enclosed shape
+    when {
+      shape == EnclosedShape.ROUNDED_RECTANGLE -> {
+        label.foreground = table.background
+        label.background = table.foreground
+      }
+
+      shape == EnclosedShape.ELLIPSE -> {
+        label.foreground = table.background.darker()
+        label.background = table.foreground.brighter()
+      }
+
+      selected -> {
+        label.foreground = table.selectionForeground
+      }
+
+      else -> {
+        label.foreground = if (inMonth) table.foreground else Color.GRAY
+      }
+    }
   }
+
+  companion object {
+    private val TODAY_BGC = Color(0xDC_FF_DC)
+    private val SUNDAY_BGC = Color(0xFF_DC_DC)
+    private val SATURDAY_BGC = Color(0xDC_DC_FF)
+
+    private fun getEnclosedShape(d: LocalDate) = when {
+      d.dayOfWeek == DayOfWeek.SUNDAY || isJapaneseNationalHoliday(d) -> {
+        EnclosedShape.ROUNDED_RECTANGLE
+      }
+
+      d.dayOfWeek == DayOfWeek.SATURDAY -> {
+        EnclosedShape.ELLIPSE
+      }
+
+      else -> {
+        EnclosedShape.NONE
+      }
+    }
+
+    private fun getDayOfWeekColor(table: JTable, dow: DayOfWeek) = when (dow) {
+      DayOfWeek.SUNDAY -> SUNDAY_BGC
+      DayOfWeek.SATURDAY -> SATURDAY_BGC
+      else -> table.background
+    }
+
+    // Only the Japanese national holidays in July 2020 are supported
+    private fun isJapaneseNationalHoliday(d: LocalDate) =
+      LocalDate.of(2020, 7, 23) == d || LocalDate.of(2020, 7, 24) == d
+  }
+}
+
+private class EnclosedLabel : JLabel("", CENTER) {
+  var enclosedShape = EnclosedShape.NONE
+
+  override fun updateUI() {
+    super.updateUI()
+    border = BorderFactory.createEmptyBorder(2, 0, 3, 1)
+  }
+
+  override fun getPreferredSize(): Dimension = super.getPreferredSize().also {
+    it.width = 18
+  }
+
+  override fun paintComponent(g: Graphics) {
+    if (enclosedShape != EnclosedShape.NONE) {
+      val g2 = g.create() as? Graphics2D ?: return
+      g2.setRenderingHint(
+        RenderingHints.KEY_ANTIALIASING,
+        RenderingHints.VALUE_ANTIALIAS_ON,
+      )
+      g2.paint = background
+      g2.fill(getShape())
+      g2.dispose()
+    }
+    super.paintComponent(g)
+  }
+
+  private fun getShape(): Shape {
+    val w = width - 1.0
+    val h = height - 1.0
+    return if (enclosedShape == EnclosedShape.ELLIPSE) {
+      Ellipse2D.Double(0.0, 0.0, w, h)
+    } else {
+      RoundRectangle2D.Double(0.0, 0.0, w, h, 8.0, 8.0)
+    }
+  }
+}
+
+private enum class EnclosedShape {
+  ROUNDED_RECTANGLE,
+  ELLIPSE,
+  NONE,
 }
 
 private class CalendarViewTableModel(
@@ -183,8 +229,8 @@ private class CalendarViewTableModel(
 
   init {
     val firstDayOfMonth = YearMonth.from(date).atDay(1)
-    val v = firstDayOfMonth[weekFields.dayOfWeek()] - 1
-    startDate = firstDayOfMonth.minusDays(v.toLong())
+    val offset = firstDayOfMonth[weekFields.dayOfWeek()] - 1
+    startDate = firstDayOfMonth.minusDays(offset.toLong())
   }
 
   override fun getColumnClass(column: Int) = LocalDate::class.java
