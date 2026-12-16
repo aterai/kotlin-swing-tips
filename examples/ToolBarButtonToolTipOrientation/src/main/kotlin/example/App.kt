@@ -10,6 +10,7 @@ import java.awt.geom.Path2D
 import java.awt.geom.RoundRectangle2D
 import javax.swing.*
 import javax.swing.plaf.basic.BasicToolBarUI
+import kotlin.math.roundToInt
 
 fun createUI(): Component {
   val toolBar = JToolBar("ToolBarButton")
@@ -37,96 +38,104 @@ fun createUI(): Component {
 }
 
 private fun createToolBarButton(item: ColorItem): Component {
-  val button = object : JButton(item.icon) {
-    private var tip: BalloonToolTip? = null
-    private val label = JLabel(" ", CENTER)
-
-    override fun getToolTipLocation(e: MouseEvent) = toolTipText?.let {
-      val tips = createToolTip()
-      tips.tipText = toolTipText
-      label.text = toolTipText
-      val bar = SwingUtilities.getAncestorOfClass(JToolBar::class.java, this)
-      val constraint = calculateConstraint(bar.parent, bar)
-      if (tips is BalloonToolTip) {
-        tips.updateBalloonShape(constraint)
-      }
-      getToolTipPoint(preferredSize, tips.preferredSize, constraint)
-    }
-
-    override fun createToolTip(): JToolTip {
-      val t = tip ?: BalloonToolTip().also {
-        LookAndFeel.installColorsAndFont(
-          label,
-          "ToolTip.background",
-          "ToolTip.foreground",
-          "ToolTip.font",
-        )
-        it.add(label)
-        val bar = SwingUtilities.getAncestorOfClass(JToolBar::class.java, this)
-        val constraint = calculateConstraint(bar.parent, bar)
-        it.updateBalloonShape(constraint)
-        it.component = this
-      }
-      tip = t
-      return t
-    }
-
-    override fun updateUI() {
-      tip = null
-      super.updateUI()
-    }
-  }
+  val button = ToolBarButton(item)
   button.isOpaque = false
   button.toolTipText = item.title
   button.isFocusPainted = false
   return button
 }
 
-private fun calculateConstraint(source: Container, toolBar: Component): String {
-  var constraint: String? = null
-  if (toolBar is JToolBar && (toolBar.ui as? BasicToolBarUI)?.isFloating == true) {
-    if (toolBar.orientation == SwingConstants.VERTICAL) {
-      val leftToRight = toolBar.componentOrientation.isLeftToRight
-      constraint = if (leftToRight) BorderLayout.WEST else BorderLayout.EAST
+private class ToolBarButton(
+  item: ColorItem,
+) : JButton(item.icon) {
+  // updateUI() is called from the JButton constructor before this property
+  // is initialized, so the tip is created lazily in getTip()
+  private var tip: BalloonToolTip? = null
+
+  override fun getToolTipLocation(e: MouseEvent): Point? {
+    val txt = getToolTipText(e)
+    val bar = SwingUtilities.getAncestorOfClass(JToolBar::class.java, this)
+    var pt: Point? = null
+    if (txt != null && bar is JToolBar) {
+      val balloon = getTip()
+      val placement = getToolBarPlacement(bar)
+      // ToolTipManager calls this before createToolTip() and setTipText(...),
+      // so set the text here to get the size of the balloon for this button.
+      balloon.tipText = txt
+      balloon.setTailPlacement(placement)
+      val tipSize = balloon.preferredSize
+      pt = getTipLocation(size, tipSize, placement)
+      if (!componentOrientation.isLeftToRight) {
+        // ToolTipManager shifts the tip to the left by its width
+        // when the orientation of this button is right-to-left.
+        pt.x += tipSize.width
+      }
     }
-  } else {
-    val lm = source.layout
-    if (lm is BorderLayout) {
-      constraint = lm.getConstraints(toolBar) as? String
-    }
+    return pt
   }
-  return constraint ?: BorderLayout.NORTH
+
+  override fun createToolTip(): JToolTip = getTip()
+
+  private fun getTip() = tip ?: BalloonToolTip().also {
+    it.component = this
+    tip = it
+  }
+
+  override fun updateUI() {
+    super.updateUI()
+    // The cached tip is not a child of this button, so recreate it for the new LookAndFeel
+    tip = null
+  }
 }
 
-private fun getToolTipPoint(
-  btnSz: Dimension,
-  tipSz: Dimension,
-  constraint: String,
+private fun getToolBarPlacement(bar: JToolBar): String {
+  var placement = BorderLayout.NORTH
+  if (isFloating(bar)) {
+    if (bar.orientation == SwingConstants.VERTICAL) {
+      val leftToRight = bar.componentOrientation.isLeftToRight
+      placement = if (leftToRight) BorderLayout.WEST else BorderLayout.EAST
+    }
+  } else {
+    val lm = bar.parent?.layout
+    if (lm is BorderLayout) {
+      placement = lm.getConstraints(bar)?.toString() ?: BorderLayout.NORTH
+    }
+  }
+  return placement
+}
+
+private fun isFloating(bar: JToolBar) = (bar.ui as? BasicToolBarUI)?.isFloating == true
+
+// Place the tip of the tail at the center of the button edge facing the content.
+private fun getTipLocation(
+  btnSize: Dimension,
+  tipSize: Dimension,
+  placement: String,
 ): Point {
   val dx: Double
   val dy: Double
-  when (constraint) {
+  when (placement) {
     BorderLayout.WEST -> {
-      dx = btnSz.getWidth()
-      dy = (btnSz.getHeight() - tipSz.getHeight()) / 2.0
+      dx = btnSize.getWidth()
+      dy = (btnSize.getHeight() - tipSize.getHeight()) / 2.0
     }
 
     BorderLayout.EAST -> {
-      dx = -tipSz.getWidth()
-      dy = (btnSz.getHeight() - tipSz.getHeight()) / 2.0
+      dx = -tipSize.getWidth()
+      dy = (btnSize.getHeight() - tipSize.getHeight()) / 2.0
     }
 
     BorderLayout.SOUTH -> {
-      dx = (btnSz.getWidth() - tipSz.getWidth()) / 2.0
-      dy = -tipSz.getHeight()
+      dx = (btnSize.getWidth() - tipSize.getWidth()) / 2.0
+      dy = -tipSize.getHeight()
     }
 
     else -> {
-      dx = (btnSz.getWidth() - tipSz.getWidth()) / 2.0
-      dy = btnSz.getHeight()
+      dx = (btnSize.getWidth() - tipSize.getWidth()) / 2.0
+      dy = btnSize.getHeight()
     }
   }
-  return Point((dx + .5).toInt(), (dy + .5).toInt())
+  return Point(dx.roundToInt(), dy.roundToInt())
 }
 
 private fun createList() = listOf(
@@ -141,35 +150,60 @@ private fun createList() = listOf(
 )
 
 private class BalloonToolTip : JToolTip() {
+  // The text is painted by the JLabel instead of the ToolTipUI so that
+  // the LookAndFeel (e.g. NimbusLookAndFeel) does not paint its own background
+  private val label = JLabel("", SwingConstants.CENTER)
   private var listener: HierarchyListener? = null
-  private var shape: Shape? = null
+  private var tailPlacement = BorderLayout.NORTH
+
+  init {
+    // This tip is recreated by ToolBarButton#updateUI() when the LookAndFeel changes
+    label.border = BorderFactory.createEmptyBorder(2, 5, 2, 5)
+    LookAndFeel.installColorsAndFont(
+      label,
+      "ToolTip.background",
+      "ToolTip.foreground",
+      "ToolTip.font",
+    )
+    layout = BorderLayout()
+    add(label)
+  }
 
   override fun updateUI() {
     removeHierarchyListener(listener)
     super.updateUI()
-    layout = BorderLayout()
     listener = HierarchyListener { e ->
       val c = e.component
       val f = e.changeFlags.toInt() and HierarchyEvent.SHOWING_CHANGED != 0
       if (f && c.isShowing) {
-        SwingUtilities
-          .getWindowAncestor(c)
-          ?.takeIf { it.graphicsConfiguration?.isTranslucencyCapable == true }
-          ?.takeIf { it.type == Window.Type.POPUP }
-          ?.background = Color(0x0, true)
+        val w = SwingUtilities.getWindowAncestor(c)
+        if (isTranslucencyCapablePopup(w)) {
+          // Popup$HeavyWeightWindow: make the area outside the balloon transparent
+          w.background = Color(0x0, true)
+        }
       }
     }
     addHierarchyListener(listener)
     isOpaque = false
-    border = BorderFactory.createEmptyBorder(SIZE, SIZE, SIZE, SIZE)
+    // Leave room for the tail on every side
+    border = BorderFactory.createEmptyBorder(TAIL_SIZE, TAIL_SIZE, TAIL_SIZE, TAIL_SIZE)
   }
 
-  override fun getPreferredSize(): Dimension {
-    val d = super.getPreferredSize()
-    d.width += SIZE
-    d.height += SIZE
-    return d
+  override fun setTipText(tipText: String?) {
+    super.setTipText(tipText)
+    label.text = tipText
   }
+
+  // Sets the side of the balloon on which the tail is drawn:
+  // BorderLayout.NORTH, WEST, SOUTH or EAST
+  fun setTailPlacement(placement: String) {
+    if (tailPlacement != placement) {
+      tailPlacement = placement
+      repaint()
+    }
+  }
+
+  override fun getPreferredSize(): Dimension = layout.preferredLayoutSize(this)
 
   override fun paintComponent(g: Graphics) {
     val g2 = g.create() as? Graphics2D ?: return
@@ -177,58 +211,62 @@ private class BalloonToolTip : JToolTip() {
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
-    g2.color = getBackground()
-    g2.fill(shape)
-    g2.paint = getForeground()
-    g2.draw(shape)
+    val balloon = createBalloonShape()
+    g2.paint = background
+    g2.fill(balloon)
+    g2.paint = foreground
+    g2.draw(balloon)
     g2.dispose()
-    // super.paintComponent(g)
   }
 
-  fun updateBalloonShape(placement: String) {
+  private fun createBalloonShape(): Shape {
     val i = insets
-    val d = preferredSize
-    val tail = Path2D.Double()
-    val w = d.getWidth() - i.left - i.right - 1.0
-    val h = d.getHeight() - i.top - i.bottom - 1.0
+    // -1: keep the 1px outline inside the component bounds
+    val w = width - i.left - i.right - 1.0
+    val h = height - i.top - i.bottom - 1.0
     val cx = w / 2.0
     val cy = h / 2.0
-    when (placement) {
+    val tail = Path2D.Double()
+    when (tailPlacement) {
       BorderLayout.WEST -> {
-        tail.moveTo(0.0, cy - SIZE)
-        tail.lineTo(-SIZE.toDouble(), cy)
-        tail.lineTo(0.0, cy + SIZE)
+        tail.moveTo(0.0, cy - TAIL_SIZE)
+        tail.lineTo(-TAIL_SIZE.toDouble(), cy)
+        tail.lineTo(0.0, cy + TAIL_SIZE)
       }
 
       BorderLayout.EAST -> {
-        tail.moveTo(w, cy - SIZE)
-        tail.lineTo(w + SIZE, cy)
-        tail.lineTo(w, cy + SIZE)
+        tail.moveTo(w, cy - TAIL_SIZE)
+        tail.lineTo(w + TAIL_SIZE, cy)
+        tail.lineTo(w, cy + TAIL_SIZE)
       }
 
       BorderLayout.SOUTH -> {
-        tail.moveTo(cx - SIZE, h)
-        tail.lineTo(cx, h + SIZE)
-        tail.lineTo(cx + SIZE, h)
+        tail.moveTo(cx - TAIL_SIZE, h)
+        tail.lineTo(cx, h + TAIL_SIZE)
+        tail.lineTo(cx + TAIL_SIZE, h)
       }
 
       else -> {
-        tail.moveTo(cx - SIZE, 0.0)
-        tail.lineTo(cx, -SIZE.toDouble())
-        tail.lineTo(cx + SIZE, 0.0)
+        tail.moveTo(cx - TAIL_SIZE, 0.0)
+        tail.lineTo(cx, -TAIL_SIZE.toDouble())
+        tail.lineTo(cx + TAIL_SIZE, 0.0)
       }
     }
     val area = Area(RoundRectangle2D.Double(0.0, 0.0, w, h, ARC, ARC))
     area.add(Area(tail))
     val tx = i.left.toDouble()
     val ty = i.top.toDouble()
-    val at = AffineTransform.getTranslateInstance(tx, ty)
-    shape = at.createTransformedShape(area)
+    return AffineTransform.getTranslateInstance(tx, ty).createTransformedShape(area)
   }
 
   companion object {
-    private const val SIZE = 4
+    private const val TAIL_SIZE = 4
     private const val ARC = 4.0
+
+    private fun isTranslucencyCapablePopup(w: Window?): Boolean {
+      val gc = w?.graphicsConfiguration
+      return gc != null && gc.isTranslucencyCapable && w.type == Window.Type.POPUP
+    }
   }
 }
 
