@@ -1,0 +1,17 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Write|Edit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/kotlin-check.sh\"",
+            "statusMessage": "Compiling and formatting the example (gradle + ktlint)...",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

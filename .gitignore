@@ -3,6 +3,8 @@
 
 # Log file
 *.log
+# Local tool configs and reports in the repository root
+/*.xml
 
 # BlueJ files
 *.ctxt
@@ -26,9 +28,14 @@ hs_err_pid*
 build/
 gradle/
 .settings/
-.gitignore
 .hgtags
 .gradle
 .classpath
 .project
 .idea/
+ktlint
+*~
+
+# Claude Code personal settings
+.claude/settings.local.json
+CLAUDE.local.md
