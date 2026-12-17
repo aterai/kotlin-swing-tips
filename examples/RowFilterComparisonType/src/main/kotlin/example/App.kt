@@ -8,12 +8,12 @@ import javax.swing.table.DefaultTableModel
 import javax.swing.table.TableModel
 import javax.swing.table.TableRowSorter
 
-private val model = SpinnerNumberModel(10, 0, 100, 5)
+private val numberModel = SpinnerNumberModel(10, 0, 100, 5)
 
 fun createUI(): Component {
-  val m = makeModel()
-  val table = JTable(m)
-  val sorter = TableRowSorter(m)
+  val model = createModel()
+  val table = JTable(model)
+  val sorter = TableRowSorter(model)
   table.rowSorter = sorter
   val combo = JComboBox(ComparisonType.entries.toTypedArray())
   combo.isEnabled = false
@@ -29,20 +29,18 @@ fun createUI(): Component {
   }
   combo.addItemListener { e ->
     if (e.stateChange == ItemEvent.SELECTED) {
-      val o = e.item
-      if (o is ComparisonType && check.isSelected) {
-        setFilter(sorter, o)
-      }
+      // The combo box is enabled only while the filter check box is selected
+      setFilter(sorter, getComparisonType(combo))
     }
   }
-  model.addChangeListener {
+  numberModel.addChangeListener {
     if (check.isSelected) {
       setFilter(sorter, getComparisonType(combo))
     }
   }
   val p = JPanel()
   p.add(check)
-  p.add(JSpinner(model))
+  p.add(JSpinner(numberModel))
   p.add(combo)
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
@@ -51,15 +49,15 @@ fun createUI(): Component {
   }
 }
 
-private fun getComparisonType(c: JComboBox<ComparisonType>) =
-  c.getItemAt(c.selectedIndex)
+private fun getComparisonType(combo: JComboBox<ComparisonType>) =
+  combo.getItemAt(combo.selectedIndex)
 
 private fun setFilter(sorter: TableRowSorter<TableModel>, type: ComparisonType) {
-  val num = model.number.toInt()
+  val num = numberModel.number
   sorter.rowFilter = RowFilter.numberFilter(type, num)
 }
 
-private fun makeModel(): TableModel {
+private fun createModel(): TableModel {
   val min = 0
   val max = 100
   val columnNames = arrayOf("Integer(%d..%d)".format(min, max))
