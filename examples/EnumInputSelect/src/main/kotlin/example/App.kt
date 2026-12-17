@@ -21,12 +21,7 @@ private fun createRadioButtonMenuItemPanel(): JPanel {
   val tabs = createTabbedPane()
   val menu = JMenu("JMenu")
   val buttonGroup = ButtonGroup()
-  val handler = ItemListener { e ->
-    if (e.stateChange == ItemEvent.SELECTED) {
-      val cmd = buttonGroup.selection.actionCommand
-      tabs.tabPlacement = TabPlacement.valueOf(cmd).placement
-    }
-  }
+  val handler = createItemListener(tabs, buttonGroup)
   TabPlacement.entries.forEach { tp ->
     val item = JRadioButtonMenuItem(tp.name, tp == TabPlacement.TOP).also {
       it.addItemListener(handler)
@@ -44,12 +39,7 @@ private fun createRadioButtonMenuItemPanel(): JPanel {
 private fun createRadioButtonPanel(): JPanel {
   val tabs = createTabbedPane()
   val buttonGroup = ButtonGroup()
-  val handler = ItemListener { e ->
-    if (e.stateChange == ItemEvent.SELECTED) {
-      val cmd = buttonGroup.selection.actionCommand
-      tabs.tabPlacement = TabPlacement.valueOf(cmd).placement
-    }
-  }
+  val handler = createItemListener(tabs, buttonGroup)
   val box = Box.createHorizontalBox()
   TabPlacement.entries.forEach { tp ->
     val radio = JRadioButton(tp.name, tp == TabPlacement.TOP).also {
@@ -60,6 +50,17 @@ private fun createRadioButtonPanel(): JPanel {
     buttonGroup.add(radio)
   }
   return createPanel(tabs, box)
+}
+
+private fun createItemListener(
+  tabs: JTabbedPane,
+  buttonGroup: ButtonGroup,
+) = ItemListener { e ->
+  // The ButtonGroup selection is already updated when the SELECTED event is fired
+  if (e.stateChange == ItemEvent.SELECTED) {
+    val cmd = buttonGroup.selection.actionCommand
+    tabs.tabPlacement = TabPlacement.valueOf(cmd).placement
+  }
 }
 
 private fun createComboBoxPanel(): JPanel {
@@ -87,12 +88,10 @@ private fun createSpinnerPanel(): JPanel {
 
 private fun createPanel(
   tabs: JTabbedPane,
-  c: JComponent?,
+  selector: JComponent,
 ): JPanel {
   val p = JPanel(BorderLayout())
-  if (c != null) {
-    p.add(c, BorderLayout.NORTH)
-  }
+  p.add(selector, BorderLayout.NORTH)
   p.add(tabs)
   return p
 }
@@ -109,6 +108,7 @@ private fun createTabbedPane(): JTabbedPane {
 
 private fun createSpinner(model: SpinnerListModel): JSpinner {
   val spinner = object : JSpinner(model) {
+    // Swap next and previous so that the up arrow selects the preceding constant
     override fun getNextValue() = super.getPreviousValue()
 
     override fun getPreviousValue() = super.getNextValue()
