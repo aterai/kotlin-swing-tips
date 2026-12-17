@@ -1,7 +1,6 @@
 package example
 
 import java.awt.*
-import javax.imageio.ImageIO
 import javax.swing.*
 import javax.swing.text.JTextComponent
 import javax.swing.text.StyleConstants
@@ -10,49 +9,53 @@ import javax.swing.text.StyleContext
 private const val TEXT = "Quartz glyph job vex'd cwm finks."
 
 fun createUI(): Component {
-  val label1 = JTextPane()
-  val attr = label1.getStyle(StyleContext.DEFAULT_STYLE)
-  StyleConstants.setLineSpacing(attr, -.2f)
-  label1.setParagraphAttributes(attr, true)
-  label1.text = "JTextPane\n$TEXT"
+  val icon = createIcon("example/wi0124-32.png")
 
-  val label2 = JTextArea("JTextArea\n$TEXT")
+  val textPane = JTextPane()
+  // Every paragraph inherits from the default style, so changing it is enough
+  // to reduce the line spacing of the whole document
+  val style = textPane.getStyle(StyleContext.DEFAULT_STYLE)
+  StyleConstants.setLineSpacing(style, -.2f)
+  textPane.text = "JTextPane\n$TEXT"
 
-  val cl = Thread.currentThread().contextClassLoader
-  val url = cl.getResource("example/wi0124-32.png")
-  val icon = url?.openStream()?.use(ImageIO::read)?.let { ImageIcon(it) }
-    ?: UIManager.getIcon("OptionPane.errorIcon")
+  val textArea = JTextArea("JTextArea\n$TEXT")
 
-  val label3 = JLabel("<html>JLabel+html<br>$TEXT")
-  label3.icon = icon
+  val label = JLabel("<html>JLabel+html<br>$TEXT")
+  label.icon = icon
 
   return JPanel(GridLayout(3, 1)).also {
-    it.add(makeLeftIcon(label1, icon))
-    it.add(makeLeftIcon(label2, icon))
-    it.add(label3)
+    it.add(createIconTextBox(icon, textPane))
+    it.add(createIconTextBox(icon, textArea))
+    it.add(label)
     it.border = BorderFactory.createEmptyBorder(8, 8, 8, 8)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeLeftIcon(
-  label: JTextComponent,
-  icon: Icon,
-): Box {
-  label.foreground = UIManager.getColor("Label.foreground")
-  label.isOpaque = false
-  label.isEditable = false
-  label.isFocusable = false
-  label.maximumSize = label.preferredSize
-  label.minimumSize = label.preferredSize
+// [XP Style Icons - Download](https://xp-style-icons.en.softonic.com/)
+private fun createIcon(path: String): Icon {
+  val cl = Thread.currentThread().contextClassLoader
+  return cl.getResource(path)?.let { ImageIcon(it) }
+    ?: UIManager.getIcon("OptionPane.errorIcon")
+}
 
-  val l = JLabel(icon)
-  l.cursor = Cursor.getDefaultCursor()
+private fun createIconTextBox(
+  icon: Icon,
+  text: JTextComponent,
+): Box {
+  text.foreground = UIManager.getColor("Label.foreground")
+  text.isOpaque = false
+  text.isEditable = false
+  text.isFocusable = false
+  // Fix the size so that BoxLayout centers the text vertically beside the icon
+  val size = text.preferredSize
+  text.maximumSize = size
+  text.minimumSize = size
 
   val box = Box.createHorizontalBox()
-  box.add(l)
+  box.add(JLabel(icon))
   box.add(Box.createHorizontalStrut(2))
-  box.add(label)
+  box.add(text)
   box.add(Box.createHorizontalGlue())
   return box
 }
