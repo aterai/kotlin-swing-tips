@@ -12,27 +12,27 @@ import javax.swing.text.DefaultFormatterFactory
 import javax.swing.text.NumberFormatter
 
 fun createUI(): Component {
-  val spinner1 = JSpinner(makeLongModel())
+  val spinner1 = JSpinner(createLongModel())
   (spinner1.editor as? DefaultEditor)?.also {
     val formatter = it.textField.formatter
     if (formatter is DefaultFormatter) {
       formatter.allowsInvalid = false
     }
   }
-  val spinner2 = makeWarningSpinner(makeLongModel())
+  val spinner2 = createWarningSpinner(createLongModel())
   return JPanel(GridLayout(3, 1)).also {
-    it.add(makeTitledPanel("Default", JSpinner(makeLongModel())))
-    it.add(makeTitledPanel("NumberFormatter#setAllowsInvalid(false)", spinner1))
-    it.add(makeTitledPanel("BackgroundColor", spinner2))
+    it.add(createTitledPanel("Default", JSpinner(createLongModel())))
+    it.add(createTitledPanel("NumberFormatter#setAllowsInvalid(false)", spinner1))
+    it.add(createTitledPanel("BackgroundColor", spinner2))
     it.border = BorderFactory.createEmptyBorder(10, 5, 10, 5)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeLongModel() =
+private fun createLongModel() =
   SpinnerNumberModel(10.toLong(), 0.toLong(), 99_999.toLong(), 1.toLong())
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   cmp: Component,
 ): Component {
@@ -46,13 +46,14 @@ private fun makeTitledPanel(
   return p
 }
 
-private fun makeWarningSpinner(model: SpinnerNumberModel): JSpinner {
+private fun createWarningSpinner(model: SpinnerNumberModel): JSpinner {
   val spinner = JSpinner(model)
   (spinner.editor as? DefaultEditor)?.also {
     val ftf = it.textField
-    ftf.formatterFactory = makeFormatterFactory(model)
+    ftf.formatterFactory = createFormatterFactory(model)
     val dl = object : DocumentListener {
       private val errorBackground = Color(0xFF_C8_C8)
+      private val defaultBackground = ftf.background
 
       override fun changedUpdate(e: DocumentEvent) {
         updateEditValid()
@@ -67,8 +68,9 @@ private fun makeWarningSpinner(model: SpinnerNumberModel): JSpinner {
       }
 
       private fun updateEditValid() {
+        // The editValid property is updated after the document change is notified.
         EventQueue.invokeLater {
-          ftf.background = if (ftf.isEditValid) Color.WHITE else errorBackground
+          ftf.background = if (ftf.isEditValid) defaultBackground else errorBackground
         }
       }
     }
@@ -77,27 +79,22 @@ private fun makeWarningSpinner(model: SpinnerNumberModel): JSpinner {
   return spinner
 }
 
-private fun makeFormatterFactory(m: SpinnerNumberModel): DefaultFormatterFactory {
+private fun createFormatterFactory(m: SpinnerNumberModel): DefaultFormatterFactory {
   val format = DecimalFormat("##################0")
   val editFormatter = object : NumberFormatter(format) {
     @Throws(ParseException::class)
     override fun stringToValue(text: String): Any {
-      runCatching {
-        text.toLong()
+      // DecimalFormat ignores trailing characters, e.g. "12abc" is parsed as 12,
+      // so reject any text that is not entirely an integer first.
+      if (text.toLongOrNull() == null) {
+        throw ParseException("not Long: $text", 0)
       }
-      val lv = format.parse(text)
-      if (lv is Long) {
-        val min = m.minimum as? Long ?: 0
-        val max = m.maximum as? Long ?: 0
-        if (lv !in min..max) {
-          throw ParseException("out of bounds", 0)
-        }
-        return lv
-      }
-      throw ParseException("not Long", 0)
+      return super.stringToValue(text)
     }
   }
   editFormatter.valueClass = Long::class.java
+  editFormatter.minimum = m.minimum
+  editFormatter.maximum = m.maximum
   val displayFormatter = NumberFormatter(format)
   return DefaultFormatterFactory(displayFormatter, displayFormatter, editFormatter)
 }
