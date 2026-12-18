@@ -13,9 +13,12 @@ fun createUI(): Component {
       super.updateUI()
       val name = getUI().javaClass.name
       if (name.contains("MetalComboBoxUI") || name.contains("MotifComboBoxUI")) {
+        // The numeric keypad arrow keys are also bound to selectNext/selectPrevious
         val im = getInputMap(WHEN_ANCESTOR_OF_FOCUSED_COMPONENT)
         im.put(KeyStroke.getKeyStroke("DOWN"), "selectNext2")
+        im.put(KeyStroke.getKeyStroke("KP_DOWN"), "selectNext2")
         im.put(KeyStroke.getKeyStroke("UP"), "selectPrevious2")
+        im.put(KeyStroke.getKeyStroke("KP_UP"), "selectPrevious2")
       }
     }
   }
@@ -33,8 +36,8 @@ fun createUI(): Component {
 }
 
 private open class LookAndFeelComboBox(
-  lnf: ComboBoxModel<LookAndFeelInfo>,
-) : JComboBox<LookAndFeelInfo>(lnf) {
+  model: ComboBoxModel<LookAndFeelInfo>,
+) : JComboBox<LookAndFeelInfo>(model) {
   private var listener: ItemListener? = null
 
   override fun updateUI() {
