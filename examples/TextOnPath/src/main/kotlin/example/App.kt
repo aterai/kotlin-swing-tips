@@ -21,9 +21,9 @@ fun createUI(): Component {
         RenderingHints.KEY_ANTIALIASING,
         RenderingHints.VALUE_ANTIALIAS_ON,
       )
-      val txt = "protected void paint"
+      val text = "protected void paint"
       val font = g2.font.deriveFont(32f)
-      val gv = font.createGlyphVector(g2.fontRenderContext, txt)
+      val gv = font.createGlyphVector(g2.fontRenderContext, text)
       if (gv.numGlyphs > 0) {
         val path = Arc2D.Double(50.0, 50.0, 200.0, 150.0, 180.0, -180.0, Arc2D.OPEN)
         g2.paint = Color.RED
@@ -38,48 +38,48 @@ fun createUI(): Component {
   return p
 }
 
-@Suppress("NestedBlockDepth")
-fun createTextOnPath(shape: Shape, gv: GlyphVector): Shape {
-  val points = DoubleArray(6)
-  val prevPt = Point2D.Double()
-  var nextAdvance = 0.0
-  var next = 0.0
-  val result = Path2D.Double()
-  val length = gv.numGlyphs
+// Mutable state shared while walking along the flattened path
+private class PathState {
+  // index of the next glyph to place
   var idx = 0
+
+  // distance from prevPt to the center of the next glyph
+  var next = 0.0
+
+  // half the advance of the next glyph
+  var nextAdvance = 0.0
+
+  // start point of the current subpath, used for SEG_CLOSE
+  val startPt = Point2D.Double()
+  val prevPt = Point2D.Double()
+}
+
+// Based on ShapeStroke.java from "Fun with Java2D - Strokes"
+// http://www.jhlabs.com/java/java2d/strokes/
+// (no repetition, no extra character spacing)
+fun createTextOnPath(shape: Shape, gv: GlyphVector): Shape {
+  val result = Path2D.Double()
+  val state = PathState()
+  val length = gv.numGlyphs
+  val points = DoubleArray(6)
   val pi = FlatteningPathIterator(shape.getPathIterator(null), 1.0)
-  while (idx < length && !pi.isDone) {
+  while (state.idx < length && !pi.isDone) {
     when (pi.currentSegment(points)) {
       PathIterator.SEG_MOVETO -> {
-        result.moveTo(points[0], points[1])
-        prevPt.setLocation(points[0], points[1])
-        nextAdvance = gv.getGlyphMetrics(idx).advance * .5
-        next = nextAdvance
+        state.startPt.setLocation(points[0], points[1])
+        state.prevPt.setLocation(points[0], points[1])
+        state.nextAdvance = gv.getGlyphMetrics(state.idx).advance * .5
+        state.next = state.nextAdvance
       }
 
       PathIterator.SEG_LINETO -> {
-        val dx = points[0] - prevPt.x
-        val dy = points[1] - prevPt.y
-        val distance = hypot(dx, dy)
-        if (distance >= next) {
-          val r = 1.0 / distance
-          val angle = atan2(dy, dx)
-          while (idx < length && distance >= next) {
-            val x = prevPt.x + next * dx * r
-            val y = prevPt.y + next * dy * r
-            val advance = nextAdvance
-            nextAdvance = getNextAdvance(gv, idx, length)
-            val at = AffineTransform.getTranslateInstance(x, y)
-            at.rotate(angle)
-            val pt = gv.getGlyphPosition(idx)
-            at.translate(-pt.x - advance, -pt.y)
-            result.append(at.createTransformedShape(gv.getGlyphOutline(idx)), false)
-            next += advance + nextAdvance
-            idx++
-          }
-        }
-        next -= distance
-        prevPt.setLocation(points[0], points[1])
+        appendGlyphsOnLine(result, state, points[0], points[1], gv)
+      }
+
+      PathIterator.SEG_CLOSE -> {
+        // SEG_CLOSE has no coordinates, so treat it as a line
+        // back to the start point of the current subpath
+        appendGlyphsOnLine(result, state, state.startPt.x, state.startPt.y, gv)
       }
     }
     pi.next()
@@ -87,8 +87,45 @@ fun createTextOnPath(shape: Shape, gv: GlyphVector): Shape {
   return result
 }
 
-private fun getNextAdvance(gv: GlyphVector, idx: Int, length: Int) =
-  if (idx < length - 1) gv.getGlyphMetrics(idx + 1).advance * .5 else 0.0
+private fun appendGlyphsOnLine(
+  result: Path2D,
+  state: PathState,
+  toX: Double,
+  toY: Double,
+  gv: GlyphVector,
+) {
+  val dx = toX - state.prevPt.x
+  val dy = toY - state.prevPt.y
+  val distance = hypot(dx, dy)
+  // Skip zero-length segments to avoid division by zero
+  if (distance > 0.0 && distance >= state.next) {
+    val angle = atan2(dy, dx)
+    val length = gv.numGlyphs
+    while (state.idx < length && distance >= state.next) {
+      val ratio = state.next / distance
+      val x = state.prevPt.x + dx * ratio
+      val y = state.prevPt.y + dy * ratio
+      val advance = state.nextAdvance
+      state.nextAdvance = getNextAdvance(gv, state.idx)
+      // Rotate the glyph around its horizontal center
+      val at = AffineTransform.getTranslateInstance(x, y)
+      at.rotate(angle)
+      val pt = gv.getGlyphPosition(state.idx)
+      at.translate(-pt.x - advance, -pt.y)
+      result.append(at.createTransformedShape(gv.getGlyphOutline(state.idx)), false)
+      state.next += advance + state.nextAdvance
+      state.idx++
+    }
+  }
+  state.next -= distance
+  state.prevPt.setLocation(toX, toY)
+}
+
+// Returns half the advance of the glyph following idx, or 0 for the last glyph
+private fun getNextAdvance(gv: GlyphVector, idx: Int): Double {
+  val nextIdx = idx + 1
+  return if (nextIdx < gv.numGlyphs) gv.getGlyphMetrics(nextIdx).advance * .5 else 0.0
+}
 
 fun main() {
   EventQueue.invokeLater {
