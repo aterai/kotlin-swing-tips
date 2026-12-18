@@ -13,11 +13,11 @@ fun createUI(): Component {
 
   val popup1 = object : JPopupMenu("JPopupMenu#setLabel(...)") {
     override fun updateUI() {
-      setBorder(null)
+      setBorder(null) // Let the LookAndFeel install its default border
       super.updateUI()
       val border = getBorder()
       val title = label
-      if (!isCompoundMotifBorderBorder(border) && title != null) {
+      if (title != null && !hasMotifBorder(border)) {
         val color = UIManager.getColor("Separator.foreground")
         val labelBorder = BorderFactory.createTitledBorder(
           BorderFactory.createMatteBorder(1, 0, 0, 0, color),
@@ -43,13 +43,15 @@ fun createUI(): Component {
   }
 }
 
-private fun isCompoundMotifBorderBorder(b: Border) = if (b is CompoundBorder) {
-  isMotifBorder(b.getInsideBorder()) || isMotifBorder(b.getOutsideBorder())
+// MotifLookAndFeel already paints the JPopupMenu label with its own border
+private fun hasMotifBorder(b: Border?) = if (b is CompoundBorder) {
+  isMotifBorder(b.getOutsideBorder()) || isMotifBorder(b.getInsideBorder())
 } else {
-  false
+  isMotifBorder(b)
 }
 
-private fun isMotifBorder(b: Border) = b.javaClass.name.contains("MotifBorders")
+private fun isMotifBorder(b: Border?) =
+  b != null && b.javaClass.name.contains("MotifBorders")
 
 private fun initPopup(popup: JPopupMenu): JPopupMenu {
   popup.add("JMenuItem1")
