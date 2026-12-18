@@ -1,13 +1,16 @@
 package example
 
 import java.awt.*
+import java.awt.event.ActionListener
 import javax.swing.*
 import javax.swing.event.AncestorEvent
 import javax.swing.event.AncestorListener
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeModel
+import javax.swing.tree.MutableTreeNode
 import javax.swing.tree.TreePath
 import javax.swing.tree.TreeSelectionModel
+import kotlin.math.max
 import kotlin.math.min
 
 fun createUI(): Component {
@@ -33,16 +36,25 @@ private class TreePopupMenu : JPopupMenu() {
       addAncestorListener(listener)
     }
   }
+
+  // Menu items that act on the node under the mouse cursor
+  private val nodeItems = mutableListOf<JMenuItem>()
   private var path: TreePath? = null
 
   init {
     add("getCommonParent").addActionListener { showCommonParent() }
     addSeparator()
-    add("add").addActionListener { addNode() }
-    add("add & reload").addActionListener { addAndReload() }
-    add("edit").addActionListener { edit() }
+    addNodeItem("add") { addNode() }
+    addNodeItem("add & reload") { addAndReload() }
+    addNodeItem("edit") { editNode() }
     addSeparator()
-    add("remove").addActionListener { remove() }
+    addNodeItem("remove") { removeNode() }
+  }
+
+  private fun addNodeItem(text: String, listener: ActionListener) {
+    val item = add(text)
+    item.addActionListener(listener)
+    nodeItems.add(item)
   }
 
   private fun showCommonParent() {
@@ -66,7 +78,7 @@ private class TreePopupMenu : JPopupMenu() {
   private fun addNode() {
     val tree = getInvoker() as? JTree
     val model = tree?.model as? DefaultTreeModel
-    val parent = path?.lastPathComponent as? DefaultMutableTreeNode ?: return
+    val parent = path?.lastPathComponent as? MutableTreeNode ?: return
     val child = DefaultMutableTreeNode("New node")
     model?.insertNodeInto(child, parent, parent.childCount)
     tree?.scrollPathToVisible(TreePath(child.path))
@@ -82,27 +94,27 @@ private class TreePopupMenu : JPopupMenu() {
     tree?.scrollPathToVisible(TreePath(child.path))
   }
 
-  private fun edit() {
+  private fun editNode() {
     val node = path?.lastPathComponent
     if (node !is DefaultMutableTreeNode) {
       return
     }
-    field.text = node.getUserObject().toString()
+    field.text = node.userObject?.toString().orEmpty()
     val tree = getInvoker() as? JTree
     val ret = JOptionPane.showConfirmDialog(
       tree,
       field,
       "edit",
-      JOptionPane.YES_NO_OPTION,
+      JOptionPane.OK_CANCEL_OPTION,
     )
     if (ret == JOptionPane.OK_OPTION) {
       tree?.model?.valueForPathChanged(path, field.getText())
     }
   }
 
-  private fun remove() {
+  private fun removeNode() {
     val node = path?.lastPathComponent as? DefaultMutableTreeNode
-    if (node?.isRoot != true) {
+    if (node != null && !node.isRoot) {
       val tree = getInvoker() as? JTree
       val model = tree?.model as? DefaultTreeModel
       model?.removeNodeFromParent(node)
@@ -112,6 +124,9 @@ private class TreePopupMenu : JPopupMenu() {
   override fun show(c: Component?, x: Int, y: Int) {
     if (c is JTree) {
       path = c.getPathForLocation(x, y)
+      // Disable the node actions when the popup is opened on an empty area
+      val hasPath = path != null
+      nodeItems.forEach { it.isEnabled = hasPath }
       super.show(c, x, y)
     }
   }
@@ -133,19 +148,18 @@ private class FocusAncestorListener : AncestorListener {
 
 fun findCommonParent(paths: Array<TreePath>) = paths
   .map { it.getPath() }
-  .reduce { n1, n2 -> getCommonPath(n1, n2) }
+  .reduce { path1, path2 -> getCommonPath(path1, path2) }
   .let { TreePath(it) }
 
-fun <T> getCommonPath(node1: Array<T>, node2: Array<T>): Array<T?> {
-  val min = min(node1.size, node2.size)
-  for (len in min downTo 1) {
-    val a1 = node1.copyOf(len)
-    val a2 = node2.copyOf(len)
-    if (a1.contentDeepEquals(a2)) {
-      return a1
-    }
+fun <T> getCommonPath(path1: Array<T>, path2: Array<T>): Array<T?> {
+  val min = min(path1.size, path2.size)
+  var len = 0
+  // Count the length of the common prefix from the root node
+  while (len < min && path1[len] == path2[len]) {
+    len++
   }
-  return node1.copyOf(1)
+  // Paths in the same JTree always share the root node
+  return path1.copyOf(max(len, 1))
 }
 
 fun main() {
