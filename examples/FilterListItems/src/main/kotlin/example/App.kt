@@ -68,7 +68,8 @@ fun createUI(): Component {
 }
 
 private fun filter() {
-  field.text?.takeIf { it.isNotEmpty() }?.toRegex()?.also { pattern ->
+  // An empty pattern matches every item, so clearing the field restores the whole list
+  runCatching { field.text.toRegex() }.getOrNull()?.also { pattern ->
     // val selected = list.selectedValuesList
     model.clear()
     defaultModel

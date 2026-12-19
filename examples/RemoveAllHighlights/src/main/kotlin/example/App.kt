@@ -135,21 +135,20 @@ private class WordHighlightListener :
 
 fun setHighlight(
   tc: JTextComponent,
-  pattern: String,
+  word: String,
 ) {
   removeWordHighlights(tc)
   runCatching {
     val highlighter = tc.highlighter
     val doc = tc.document
     val text = doc.getText(0, doc.length)
-    pattern
-      .toRegex()
-      .findAll(
-        text,
-      ).map { it.range }
-      .filterNot { it.isEmpty() }
+    // Search for the word literally because it may contain regex metacharacters such as "."
+    word
+      .toRegex(RegexOption.LITERAL)
+      .findAll(text)
+      .map { it.range }
       .forEach {
-        highlighter.addHighlight(it.first(), it.last() + 1, HIGHLIGHT)
+        highlighter.addHighlight(it.first, it.last + 1, HIGHLIGHT)
       }
   }.onFailure {
     UIManager.getLookAndFeel().provideErrorFeedback(tc)

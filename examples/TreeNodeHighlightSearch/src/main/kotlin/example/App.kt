@@ -47,15 +47,24 @@ private fun fireDocumentChangeEvent() {
   val q = field.text
   renderer.query = q
   val root = tree.getPathForRow(0)
-  val node = root.lastPathComponent as? TreeNode ?: return
-  if (!node.isLeaf) {
-    // Java 9: Collections.list(node.children()).stream()
-    node.children().toList().forEach { root.pathByAddingChild(it) }
-  }
-  tree.collapsePath(root)
+  collapseAll(tree, root)
   if (q.isNotEmpty()) {
     searchTree(tree, root, q)
   }
+}
+
+private fun collapseAll(
+  tree: JTree,
+  path: TreePath,
+) {
+  val node = path.lastPathComponent as? TreeNode ?: return
+  if (!node.isLeaf) {
+    // Java 9: Collections.list(node.children()).stream()
+    node.children().toList().forEach {
+      collapseAll(tree, path.pathByAddingChild(it))
+    }
+  }
+  tree.collapsePath(path)
 }
 
 private fun searchTree(

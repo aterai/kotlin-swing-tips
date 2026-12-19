@@ -92,9 +92,15 @@ private fun fireDocumentChangeEvent() {
   val doc = textArea.document
   runCatching {
     val text = doc.getText(0, doc.length)
-    pattern.toRegex().findAll(text).forEach {
-      highlighter.addHighlight(it.range.start, it.range.last + 1, highlightPainter)
-    }
+    // Skip empty matches (e.g. "a*"), Regex#findAll(...) advances past them by itself
+    pattern
+      .toRegex()
+      .findAll(text)
+      .map { it.range }
+      .filterNot { it.isEmpty() }
+      .forEach {
+        highlighter.addHighlight(it.first, it.last + 1, highlightPainter)
+      }
   }.onFailure {
     UIManager.getLookAndFeel().provideErrorFeedback(field)
     field.background = WARNING_COLOR

@@ -9,9 +9,11 @@ import javax.swing.event.DocumentListener
 import javax.swing.plaf.LayerUI
 import javax.swing.text.BadLocationException
 import javax.swing.text.DefaultHighlighter.DefaultHighlightPainter
+import javax.swing.text.Highlighter
 import javax.swing.text.JTextComponent
 import javax.swing.text.StyleConstants
 import javax.swing.text.StyleContext
+import kotlin.math.roundToInt
 
 private const val TEXT = """
 Trail: Creating a GUI with JFC/Swing
@@ -29,16 +31,17 @@ This lesson ends with a set of questions and exercises
 so you can test yourself on what you've learned.
 https://docs.oracle.com/javase/tutorial/uiswing/learn/index.html
 """
-private val WARNING_COLOR = Color(0xFF_C8_C8)
+private const val CURRENT_STYLE = "highlight-text-foreground"
+private val WARNING = Color(0xFF_C8_C8)
 private val CURRENT_COLOR = Color(0xAA_00_64_00.toInt(), true)
-private val HIGHLIGHT_COLOR = Color(0x64_DD_DD_00, true)
+private val MATCH_COLOR = Color(0x64_DD_DD_00, true)
 private val currentPainter = DefaultHighlightPainter(CURRENT_COLOR)
-private val highlightPainter = DefaultHighlightPainter(HIGHLIGHT_COLOR)
+private val matchPainter = DefaultHighlightPainter(MATCH_COLOR)
 private val textPane = JTextPane()
 private val field = JTextField("Swing")
 private val checkCase = JCheckBox("Match case")
 private val checkWord = JCheckBox("Match whole word only")
-private val layerUI = PlaceholderLayerUI<JTextComponent>()
+private val layerUI = MatchCountLayerUI<JTextComponent>()
 private val handler = HighlightHandler()
 
 fun createUI(): Component {
@@ -53,95 +56,34 @@ fun createUI(): Component {
 
   val doc = textPane.styledDocument
   val def = doc.getStyle(StyleContext.DEFAULT_STYLE)
-  val htf = doc.addStyle("highlight-text-foreground", def)
-  StyleConstants.setForeground(htf, Color(0xFF_DD_FF))
+  val currentStyle = doc.addStyle(CURRENT_STYLE, def)
+  StyleConstants.setForeground(currentStyle, Color(0xFF_DD_FF))
   field.document.addDocumentListener(handler)
   listOf(prevButton, nextButton, checkCase, checkWord).forEach {
     it.isFocusable = false
     it.addActionListener(handler)
   }
 
-  val bp = JPanel(GridLayout(1, 2))
-  bp.add(prevButton)
-  bp.add(nextButton)
+  val buttonPanel = JPanel(GridLayout(1, 2))
+  buttonPanel.add(prevButton)
+  buttonPanel.add(nextButton)
 
-  val cp = JPanel(FlowLayout(FlowLayout.RIGHT))
-  cp.add(checkCase)
-  cp.add(checkWord)
+  val checkPanel = JPanel(FlowLayout(FlowLayout.RIGHT))
+  checkPanel.add(checkCase)
+  checkPanel.add(checkWord)
 
-  val sp = JPanel(BorderLayout(5, 5))
-  sp.border = BorderFactory.createTitledBorder("Search")
-  sp.add(JLayer(field, layerUI))
-  sp.add(bp, BorderLayout.EAST)
-  sp.add(cp, BorderLayout.SOUTH)
+  val searchPanel = JPanel(BorderLayout(5, 5))
+  searchPanel.border = BorderFactory.createTitledBorder("Search")
+  searchPanel.add(JLayer(field, layerUI))
+  searchPanel.add(buttonPanel, BorderLayout.EAST)
+  searchPanel.add(checkPanel, BorderLayout.SOUTH)
   EventQueue.invokeLater { changeHighlight(0) }
 
   return JPanel(BorderLayout()).also {
-    it.add(sp, BorderLayout.NORTH)
+    it.add(searchPanel, BorderLayout.NORTH)
     it.add(JScrollPane(textPane))
     it.preferredSize = Dimension(320, 240)
   }
-}
-
-private fun getRegex(): Regex? {
-  val text = field.text
-  if (text.isEmpty()) {
-    return null
-  }
-  val cw = if (checkWord.isSelected) "\\b" else ""
-  val pattern = "%s%s%s".format(cw, text, cw)
-  val op = if (checkCase.isSelected) emptySet() else setOf(RegexOption.IGNORE_CASE)
-  return runCatching {
-    pattern.toRegex(op)
-  }.onFailure {
-    field.background = WARNING_COLOR
-  }.getOrNull()
-}
-
-fun changeHighlight(index: Int): Int {
-  field.background = Color.WHITE
-  val doc = textPane.styledDocument
-  val s = doc.getStyle("highlight-text-foreground")
-  val def = doc.getStyle(StyleContext.DEFAULT_STYLE)
-
-  // clear the previous highlight:
-  val highlighter = textPane.highlighter
-  for (h in highlighter.highlights) {
-    val length = h.endOffset - h.startOffset
-    doc.setCharacterAttributes(h.startOffset, length, def, true)
-  }
-  highlighter.removeAllHighlights()
-  // doc.setCharacterAttributes(0, doc.getLength(), def, true)
-  // match highlighting:
-  val text = doc.getText(0, doc.length)
-  getRegex()?.also { pattern ->
-    pattern.findAll(text).map { it.range }.filterNot { it.isEmpty() }.forEach {
-      highlighter.addHighlight(it.first(), it.last() + 1, highlightPainter)
-    }
-  }
-  val label = layerUI.hint
-  val array = highlighter.highlights
-  val hits = array.size
-  var idx = index
-  if (hits == 0) {
-    idx = -1
-    label.isOpaque = true
-  } else {
-    idx = (idx + hits) % hits
-    label.isOpaque = false
-    val hh = highlighter.highlights[idx]
-    highlighter.removeHighlight(hh)
-    runCatching {
-      val p0 = hh.startOffset
-      val p1 = hh.endOffset
-      highlighter.addHighlight(p0, p1, currentPainter)
-      doc.setCharacterAttributes(p0, p1 - p0, s, true)
-      scrollToCenter(textPane, p0)
-    }
-  }
-  label.text = "%02d / %02d%n".format(idx + 1, hits)
-  field.repaint()
-  return idx
 }
 
 private class HighlightHandler :
@@ -154,27 +96,120 @@ private class HighlightHandler :
   }
 
   override fun insertUpdate(e: DocumentEvent) {
-    current = changeHighlight(current)
+    updateCurrent(current)
   }
 
   override fun removeUpdate(e: DocumentEvent) {
-    current = changeHighlight(current)
+    updateCurrent(current)
   }
 
   override fun actionPerformed(e: ActionEvent) {
-    val o = e.source
-    if (o is AbstractButton) {
-      val cmd = o.actionCommand
-      if ("prev" == cmd) {
-        current--
-      } else if ("next" == cmd) {
-        current++
-      }
+    when (e.actionCommand) {
+      "prev" -> updateCurrent(current - 1)
+      "next" -> updateCurrent(current + 1)
+      else -> updateCurrent(current)
     }
-    current = changeHighlight(current)
+  }
+
+  private fun updateCurrent(index: Int) {
+    // Restart from the first match after a search with no hits (-1)
+    current = changeHighlight(index).coerceAtLeast(0)
   }
 }
 
+private fun changeHighlight(index: Int): Int {
+  // Restore the background color that may have been changed by an invalid pattern
+  field.background = UIManager.getColor("TextField.background")
+  val regex = getRegex(field.text)
+  val current = if (regex == null) {
+    // Clear the stale highlights and text colors of the previous search
+    clearHighlights(textPane)
+    -1
+  } else {
+    highlightCurrentMatch(textPane, regex, index)
+  }
+  val hits = textPane.highlighter.highlights.size
+  val label = layerUI.hint
+  label.isOpaque = hits == 0
+  label.text = "%02d / %02d".format(current + 1, hits)
+  field.repaint()
+  return current
+}
+
+private fun getRegex(text: String?): Regex? {
+  if (text.isNullOrEmpty()) {
+    return null
+  }
+  // Wrap the input in a non-capturing group so that the word boundaries
+  // also apply to every alternative of a pattern such as "a|b"
+  val pattern = if (checkWord.isSelected) "\\b(?:$text)\\b" else text
+  val op = if (checkCase.isSelected) {
+    emptySet<RegexOption>()
+  } else {
+    // Regex adds UNICODE_CASE automatically when IGNORE_CASE is specified
+    setOf(RegexOption.IGNORE_CASE)
+  }
+  return runCatching {
+    pattern.toRegex(op)
+  }.onFailure {
+    field.background = WARNING
+  }.getOrNull()
+}
+
+private fun clearHighlights(editor: JTextPane) {
+  val doc = editor.styledDocument
+  val def = doc.getStyle(StyleContext.DEFAULT_STYLE)
+  val highlighter = editor.highlighter
+  for (h in highlighter.highlights) {
+    // Restore the default text color
+    val start = h.startOffset
+    doc.setCharacterAttributes(start, h.endOffset - start, def, true)
+  }
+  highlighter.removeAllHighlights()
+}
+
+private fun highlightAllMatches(
+  editor: JTextPane,
+  regex: Regex,
+): Highlighter {
+  clearHighlights(editor)
+  val highlighter = editor.highlighter
+  val doc = editor.document
+  val text = doc.getText(0, doc.length)
+  // Skip empty matches (e.g. "a*"), Regex#findAll(...) advances past them by itself
+  regex.findAll(text).map { it.range }.filterNot { it.isEmpty() }.forEach {
+    highlighter.addHighlight(it.first, it.last + 1, matchPainter)
+  }
+  return highlighter
+}
+
+private fun highlightCurrentMatch(
+  editor: JTextPane,
+  regex: Regex,
+  index: Int,
+): Int {
+  val highlighter = highlightAllMatches(editor, regex)
+  val highlights = highlighter.highlights
+  val hits = highlights.size
+  var current = -1
+  if (hits > 0) {
+    // Wrap around in both directions (the previous button decrements the index)
+    current = Math.floorMod(index, hits)
+    val hh = highlights[current]
+    highlighter.removeHighlight(hh)
+    val start = hh.startOffset
+    val end = hh.endOffset
+    highlighter.addHighlight(start, end, currentPainter)
+    // HighlightPainter cannot change the text color, so apply a Style as well
+    val doc = editor.styledDocument
+    doc.setCharacterAttributes(start, end - start, doc.getStyle(CURRENT_STYLE), true)
+    scrollToCenter(editor, start)
+  }
+  return current
+}
+
+// JTextComponent#modelToView(int) is kept for Java 8 compatibility
+@Suppress("DEPRECATION")
 @Throws(BadLocationException::class)
 private fun scrollToCenter(
   tc: JTextComponent,
@@ -184,14 +219,18 @@ private fun scrollToCenter(
   // Java 9: val rect = tc.modelToView2D(pos).getBounds()
   val c = SwingUtilities.getAncestorOfClass(JViewport::class.java, tc)
   if (rect != null && c is JViewport) {
-    rect.x = rect.x - c.width / 2
-    rect.width = c.width
-    rect.height = c.height / 2
+    // Expand the rectangle to the size of the viewport around its center
+    // so that the target position is scrolled to the center of the viewport
+    val w = c.width
+    val h = c.height
+    rect.x = (rect.x + rect.width / 2f - w / 2f).roundToInt()
+    rect.y = (rect.y + rect.height / 2f - h / 2f).roundToInt()
+    rect.setSize(w, h)
     tc.scrollRectToVisible(rect)
   }
 }
 
-private class PlaceholderLayerUI<V : JTextComponent> : LayerUI<V>() {
+private class MatchCountLayerUI<V : JTextComponent> : LayerUI<V>() {
   val hint = object : JLabel() {
     override fun updateUI() {
       super.updateUI()
@@ -214,7 +253,6 @@ private class PlaceholderLayerUI<V : JTextComponent> : LayerUI<V>() {
     val tc = layer?.view
     if (tc is JTextComponent && tc.text.isNotEmpty()) {
       val g2 = g.create() as? Graphics2D ?: return
-      g2.paint = hint.foreground
       val d = hint.preferredSize
       val r = SwingUtilities.calculateInnerArea(tc, null)
       val x = r.x + r.width - d.width - 1

@@ -51,15 +51,15 @@ fun createUI(): Component {
   field.document.addDocumentListener(dl)
   fireDocumentChangeEvent()
 
-  val sp = JPanel(BorderLayout(5, 5))
-  sp.add(JLabel("regex pattern:"), BorderLayout.WEST)
-  sp.add(field)
-  sp.add(Box.createVerticalStrut(2), BorderLayout.SOUTH)
-  sp.border = BorderFactory.createTitledBorder("Search")
+  val searchPanel = JPanel(BorderLayout(5, 5))
+  searchPanel.add(JLabel("regex pattern:"), BorderLayout.WEST)
+  searchPanel.add(field)
+  searchPanel.add(Box.createVerticalStrut(2), BorderLayout.SOUTH)
+  searchPanel.border = BorderFactory.createTitledBorder("Search")
 
   return JPanel(BorderLayout(5, 5)).also {
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
-    it.add(sp, BorderLayout.NORTH)
+    it.add(searchPanel, BorderLayout.NORTH)
     it.add(JScrollPane(table))
     it.preferredSize = Dimension(320, 240)
   }
@@ -67,16 +67,15 @@ fun createUI(): Component {
 
 private fun fireDocumentChangeEvent() {
   field.background = Color.WHITE
-  val pattern = field.text.trim()
-  if (pattern.isEmpty()) {
-    sorter.rowFilter = null
-    renderer.updatePattern("")
-  } else if (renderer.updatePattern(pattern)) {
-    runCatching {
-      sorter.setRowFilter(RowFilter.regexFilter(pattern))
-    }.onFailure {
-      field.background = WARNING_COLOR
-    }
+  val regex = field.text.trim()
+  runCatching {
+    // An empty pattern matches all rows and adds no highlights
+    val pattern = regex.toRegex()
+    sorter.setRowFilter(RowFilter.regexFilter(regex))
+    renderer.pattern = pattern
+  }.onFailure {
+    // Keep the rows and highlights of the last valid pattern
+    field.background = WARNING_COLOR
   }
 }
 
@@ -84,16 +83,7 @@ private class HighlightTableCellRenderer :
   JTextField(),
   TableCellRenderer {
   private val highlightPainter = DefaultHighlightPainter(Color.YELLOW)
-  private var pattern = ""
-  private var prev: String? = null
-
-  fun updatePattern(str: String) = if (str == pattern) {
-    false
-  } else {
-    prev = pattern
-    pattern = str
-    true
-  }
+  var pattern = "".toRegex()
 
   override fun updateUI() {
     super.updateUI()
@@ -117,20 +107,9 @@ private class HighlightTableCellRenderer :
     highlighter.removeAllHighlights()
     text = txt
     background = if (isSelected) BACKGROUND_SELECTION_COLOR else Color.WHITE
-    if (pattern.isNotEmpty() && pattern != prev) {
-      runCatching {
-        pattern
-          .toRegex()
-          .findAll(
-            txt,
-          ).map { it.range }
-          .filterNot { it.isEmpty() }
-          .forEach {
-            highlighter.addHighlight(it.first(), it.last() + 1, highlightPainter)
-          }
-      }.onFailure {
-        UIManager.getLookAndFeel().provideErrorFeedback(this)
-      }
+    // Skip empty matches (e.g. "a*"), Regex#findAll(...) advances past them by itself
+    pattern.findAll(txt).map { it.range }.filterNot { it.isEmpty() }.forEach {
+      highlighter.addHighlight(it.first, it.last + 1, highlightPainter)
     }
     return this
   }

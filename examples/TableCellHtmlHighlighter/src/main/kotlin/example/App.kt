@@ -64,30 +64,20 @@ fun createUI(): Component {
 
 fun fireDocumentChangeEvent() {
   field.background = Color.WHITE
-  val pattern = field.text.trim()
-  if (pattern.isEmpty()) {
-    sorter.rowFilter = null
-    renderer.updatePattern("")
-  } else if (renderer.updatePattern(pattern)) {
-    runCatching {
-      sorter.setRowFilter(RowFilter.regexFilter(pattern))
-    }.onFailure {
-      field.background = WARNING_COLOR
-    }
+  val regex = field.text.trim()
+  runCatching {
+    // An empty pattern matches all rows and adds no highlights
+    val pattern = regex.toRegex()
+    sorter.setRowFilter(RowFilter.regexFilter(regex))
+    renderer.pattern = pattern
+  }.onFailure {
+    // Keep the rows and highlights of the last valid pattern
+    field.background = WARNING_COLOR
   }
 }
 
 private class HighlightTableCellRenderer : DefaultTableCellRenderer() {
-  private var pattern = ""
-  private var prev: String? = null
-
-  fun updatePattern(str: String) = if (str == pattern) {
-    false
-  } else {
-    prev = pattern
-    pattern = str
-    true
-  }
+  var pattern = "".toRegex()
 
   override fun getTableCellRendererComponent(
     table: JTable,
@@ -97,27 +87,7 @@ private class HighlightTableCellRenderer : DefaultTableCellRenderer() {
     row: Int,
     column: Int,
   ): Component {
-    var txt = value?.toString() ?: ""
-    if (pattern.isNotEmpty() && pattern != prev) {
-      var pos = 0
-      val buf = StringBuilder("<html>")
-      pattern
-        .toRegex()
-        .findAll(txt)
-        .map { it.range }
-        .filterNot { it.isEmpty() }
-        .forEach {
-          val fgc = if (isSelected) "#FF1616" else "#000000"
-          val fmt = "%s<span style='color:$fgc;background-color:#FFFF00'>%s</span>"
-          val end = it.last + 1
-          val pre = txt.substring(pos, it.first)
-          val hit = txt.substring(it.first, end)
-          buf.append(fmt.format(pre, hit))
-          pos = end
-        }
-      buf.append(txt.substring(pos))
-      txt = buf.toString()
-    }
+    val txt = highlight(value?.toString() ?: "", isSelected)
     return super.getTableCellRendererComponent(
       table,
       txt,
@@ -126,6 +96,27 @@ private class HighlightTableCellRenderer : DefaultTableCellRenderer() {
       row,
       column,
     )
+  }
+
+  private fun highlight(
+    txt: String,
+    isSelected: Boolean,
+  ): String {
+    val fgc = if (isSelected) "#FF1616" else "#000000"
+    val buf = StringBuilder("<html>")
+    var pos = 0
+    // Skip empty matches (e.g. "a*"), Regex#findAll(...) advances past them by itself
+    pattern.findAll(txt).map { it.range }.filterNot { it.isEmpty() }.forEach {
+      val end = it.last + 1
+      buf
+        .append(txt, pos, it.first)
+        .append("<span style='color:$fgc;background-color:#FFFF00'>")
+        .append(txt, it.first, end)
+        .append("</span>")
+      pos = end
+    }
+    // Return the original text if there is nothing to highlight
+    return if (pos > 0) buf.append(txt.substring(pos)).toString() else txt
   }
 }
 

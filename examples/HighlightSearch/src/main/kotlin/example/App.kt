@@ -38,7 +38,6 @@ private val field = JTextField("Swing")
 private val checkCase = JCheckBox("Match case")
 private val checkWord = JCheckBox("Match whole word only")
 private val layerUI = MatchCountLayerUI<JTextComponent>()
-private var current = 0
 
 fun createUI(): Component {
   textArea.isEditable = false
@@ -70,7 +69,7 @@ fun createUI(): Component {
   searchPanel.add(buttonPanel, BorderLayout.EAST)
   searchPanel.add(checkPanel, BorderLayout.SOUTH)
 
-  EventQueue.invokeLater { changeHighlight() }
+  EventQueue.invokeLater { changeHighlight(0) }
 
   return JPanel(BorderLayout()).also {
     it.add(searchPanel, BorderLayout.NORTH)
@@ -82,47 +81,51 @@ fun createUI(): Component {
 private class HighlightHandler :
   DocumentListener,
   ActionListener {
+  private var current = 0
+
   override fun changedUpdate(e: DocumentEvent) {
     // not needed
   }
 
   override fun insertUpdate(e: DocumentEvent) {
-    changeHighlight()
+    updateCurrent(current)
   }
 
   override fun removeUpdate(e: DocumentEvent) {
-    changeHighlight()
+    updateCurrent(current)
   }
 
   override fun actionPerformed(e: ActionEvent) {
-    (e.source as? AbstractButton)?.also {
-      val cmd = it.actionCommand
-      if ("prev" == cmd) {
-        current--
-      } else if ("next" == cmd) {
-        current++
-      }
+    when (e.actionCommand) {
+      "prev" -> updateCurrent(current - 1)
+      "next" -> updateCurrent(current + 1)
+      else -> updateCurrent(current)
     }
-    changeHighlight()
+  }
+
+  private fun updateCurrent(index: Int) {
+    // Restart from the first match after a search with no hits (-1)
+    current = changeHighlight(index).coerceAtLeast(0)
   }
 }
 
-private fun changeHighlight() {
+private fun changeHighlight(index: Int): Int {
   // Restore the background color that may have been changed by an invalid pattern
   field.background = UIManager.getColor("TextField.background")
   val regex = getRegex(field.text)
-  current = if (regex == null) {
+  val current = if (regex == null) {
     // Clear the stale highlights of the previous search
     textArea.highlighter.removeAllHighlights()
     -1
   } else {
-    highlightCurrentMatch(textArea, regex, current)
+    highlightCurrentMatch(textArea, regex, index)
   }
   val hits = textArea.highlighter.highlights.size
   val label = layerUI.hint
   label.isOpaque = hits == 0
   label.text = "%02d / %02d".format(current + 1, hits)
   field.repaint()
+  return current
 }
 
 private fun getRegex(text: String?): Regex? {

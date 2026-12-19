@@ -60,13 +60,16 @@ fun createUI(): Component {
   p.add(JScrollPane(log))
 
   return JPanel(BorderLayout()).also {
-    it.add(makeBox(sorter), BorderLayout.NORTH)
+    it.add(makeBox(sorter, log), BorderLayout.NORTH)
     it.add(p)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeBox(sorter: TableRowSorter<TableModel>): Component {
+private fun makeBox(
+  sorter: TableRowSorter<TableModel>,
+  log: JTextArea,
+): Component {
   val field = JTextField("(?i)12")
   val r0 = JRadioButton("null", true)
   r0.addItemListener { e ->
@@ -77,13 +80,15 @@ private fun makeBox(sorter: TableRowSorter<TableModel>): Component {
   val r1 = JRadioButton("RowFilter.regexFilter")
   r1.addItemListener { e ->
     if (e.stateChange == ItemEvent.SELECTED) {
-      sorter.rowFilter = RowFilter.regexFilter(field.text)
+      sorter.rowFilter = getRegex(field, log)?.let {
+        RowFilter.regexFilter<TableModel, Int>(it.pattern)
+      }
     }
   }
   val r2 = JRadioButton("new RowFilter()")
   r2.addItemListener { e ->
     if (e.stateChange == ItemEvent.SELECTED) {
-      sorter.rowFilter = RegexDateFilter(field.text.toRegex())
+      sorter.rowFilter = getRegex(field, log)?.let { RegexDateFilter(it) }
     }
   }
 
@@ -103,6 +108,17 @@ private fun makeBox(sorter: TableRowSorter<TableModel>): Component {
   box.add(p2)
   return box
 }
+
+// Returns null if the input is not a valid regular expression, so that all rows are shown
+private fun getRegex(
+  field: JTextField,
+  log: JTextArea,
+): Regex? = runCatching {
+  field.text.toRegex()
+}.onFailure {
+  UIManager.getLookAndFeel().provideErrorFeedback(field)
+  log.append("${it.message}\n")
+}.getOrNull()
 
 private class RegexDateFilter(
   private val pattern: Regex,

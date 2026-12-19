@@ -54,13 +54,13 @@ private fun makeComboBox(model: List<String>): JComboBox<String> {
       field.border = BorderFactory.createEmptyBorder()
       val renderer = getRenderer()
       setRenderer { list, value, index, isSelected, cellHasFocus ->
-        val pattern = (getEditor().editorComponent as? JTextField)?.text ?: ""
-        if (index >= 0 && pattern.isNotEmpty()) {
+        val text = (getEditor().editorComponent as? JTextField)?.text ?: ""
+        if (index >= 0 && text.isNotEmpty()) {
           val highlighter = field.highlighter
           highlighter.removeAllHighlights()
           val txt = value ?: ""
           field.text = txt
-          addHighlight(txt, pattern, highlighter)
+          addHighlight(txt, text, highlighter)
           field.background = if (isSelected) {
             Color(0xAA_64_AA_FF.toInt(), true)
           } else {
@@ -81,16 +81,16 @@ private fun makeComboBox(model: List<String>): JComboBox<String> {
 
     private fun addHighlight(
       txt: String,
-      pattern: String,
+      text: String,
       highlighter: Highlighter,
     ) {
-      pattern
-        .toRegex()
+      // The items are filtered with String#contains(...), so search for the literal text as well
+      text
+        .toRegex(RegexOption.LITERAL)
         .findAll(txt)
         .map { it.range }
-        .filterNot { it.isEmpty() }
         .forEach {
-          highlighter.addHighlight(it.first(), it.last() + 1, highlightPainter)
+          highlighter.addHighlight(it.first, it.last + 1, highlightPainter)
         }
     }
   }
