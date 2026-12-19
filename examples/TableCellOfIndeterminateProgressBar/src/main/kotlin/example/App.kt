@@ -1,6 +1,7 @@
 package example
 
 import java.awt.*
+import java.util.concurrent.ExecutionException
 import javax.swing.*
 import javax.swing.plaf.basic.BasicProgressBarUI
 import javax.swing.table.DefaultTableCellRenderer
@@ -176,14 +177,14 @@ private class IndeterminateProgressBarUI : BasicProgressBarUI() {
 }
 
 private open class BackgroundTask : SwingWorker<Int, Any>() {
-  private val randomSleep = (1..50).random()
   protected val resultMessage: String
-    get() {
-      val message = runCatching {
-        val total = get()
-        if (total >= 0) "Done" else "Disposed"
-      }.getOrNull() ?: "Interrupted"
-      return message
+    get() = try {
+      "Done(%dms)".format(get())
+    } catch (ex: InterruptedException) {
+      Thread.currentThread().interrupt()
+      ex.message ?: "Interrupted"
+    } catch (ex: ExecutionException) {
+      ex.message ?: "Error"
     }
 
   @Throws(InterruptedException::class)
@@ -208,11 +209,11 @@ private open class BackgroundTask : SwingWorker<Int, Any>() {
     indeterminate.isIndeterminate = true
     var cnt = 0
     while (cnt < 200) {
-      val iv = randomSleep
-      Thread.sleep(iv.toLong())
+      total += sleepRandomly()
+      // The JProgressBar is not displayed in a container, so its animation timer
+      // does not run: advance the animation frame manually
       ui.incrementAnimationIndex()
       publish(indeterminate)
-      total += iv
       cnt++
     }
     return 1 + total / 100
@@ -220,7 +221,7 @@ private open class BackgroundTask : SwingWorker<Int, Any>() {
 
   @Throws(InterruptedException::class)
   private fun sleepRandomly(): Int {
-    val sleepTime = randomSleep
+    val sleepTime = (1..50).random()
     Thread.sleep(sleepTime.toLong())
     return sleepTime
   }
