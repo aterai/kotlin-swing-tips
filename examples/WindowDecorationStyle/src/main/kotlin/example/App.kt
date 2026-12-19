@@ -128,22 +128,33 @@ private object LookAndFeelUtils {
 
   private fun updateLookAndFeel() {
     for (window in Window.getWindows()) {
-      SwingUtilities.updateComponentTreeUI(window)
+      // Do not update the JRootPane itself, otherwise its resizable decorations are lost
+      (window as? RootPaneContainer)?.contentPane?.also {
+        SwingUtilities.updateComponentTreeUI(it)
+      }
     }
   }
 }
 
 fun main() {
   EventQueue.invokeLater {
+    // The frame must be created before changing the LookAndFeel to keep the MetalRootPaneUI
+    val frame = JFrame()
     runCatching {
       UIManager.setLookAndFeel(UIManager.getSystemLookAndFeelClassName())
     }.onFailure {
       it.printStackTrace()
       Toolkit.getDefaultToolkit().beep()
     }
-    JFrame().apply {
+    frame.apply {
       isUndecorated = true
       rootPane.windowDecorationStyle = JRootPane.PLAIN_DIALOG
+      // Hide the title pane that MetalRootPaneUI adds to the same layer as the content pane
+      rootPane.layeredPane
+        .getComponentsInLayer(JLayeredPane.FRAME_CONTENT_LAYER)
+        .filter { it != rootPane.contentPane }
+        .forEach { it.isVisible = false }
+      minimumSize = Dimension(300, 120)
       if (graphicsConfiguration?.isTranslucencyCapable == true) {
         background = Color(0x0, true)
       }
