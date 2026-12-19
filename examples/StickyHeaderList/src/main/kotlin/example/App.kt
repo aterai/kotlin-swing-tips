@@ -7,6 +7,9 @@ import javax.swing.*
 import javax.swing.plaf.LayerUI
 import javax.swing.text.Position
 
+// Rows whose text starts with this prefix (not indented) are headers.
+private const val HEADER_PREFIX = "0"
+
 fun createUI() = JPanel(GridLayout(1, 2)).also {
   UIManager.put("ScrollBar.minimumThumbSize", Dimension(12, 20))
   UIManager.put("List.lockToPositionOnScroll", false)
@@ -18,9 +21,9 @@ fun createUI() = JPanel(GridLayout(1, 2)).also {
 
 private fun createModel(): ListModel<String> {
   val model = DefaultListModel<String>()
+  val now = LocalDateTime.now(ZoneId.systemDefault())
   for (i in 0..99) {
     val indent = if (i % 10 == 0) "" else "    "
-    val now = LocalDateTime.now(ZoneId.systemDefault())
     model.addElement("%s%04d: %s".format(indent, i, now))
   }
   return model
@@ -98,11 +101,17 @@ private class StickyLayerUI : LayerUI<JScrollPane>() {
 
 // JList#getNextMatch(...) also checks the start index itself,
 // so a header row that is the first visible row is its own header.
-private fun getHeaderIndex(list: JList<*>, start: Int) =
-  list.getNextMatch("0", start, Position.Bias.Backward)
+// It also wraps around the end of the list, so an index found on the
+// wrong side of the start index is treated as "not found".
+private fun getHeaderIndex(list: JList<*>, start: Int): Int {
+  val idx = list.getNextMatch(HEADER_PREFIX, start, Position.Bias.Backward)
+  return if (idx <= start) idx else -1
+}
 
-private fun getNextHeaderIndex(list: JList<*>, start: Int) =
-  list.getNextMatch("0", start, Position.Bias.Forward)
+private fun getNextHeaderIndex(list: JList<*>, start: Int): Int {
+  val idx = list.getNextMatch(HEADER_PREFIX, start, Position.Bias.Forward)
+  return if (idx >= start) idx else -1
+}
 
 private fun getHeaderRect(
   list: JList<*>,
