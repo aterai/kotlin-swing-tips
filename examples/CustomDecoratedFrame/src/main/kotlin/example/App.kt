@@ -205,21 +205,59 @@ private class SideLabel(
 }
 
 private class ResizeWindowListener : MouseInputAdapter() {
-  private val rect = Rectangle()
+  private val startRect = Rectangle()
+  private val startPt = Point()
 
   override fun mousePressed(e: MouseEvent) {
     (SwingUtilities.getRoot(e.component) as? Window)?.also {
-      rect.bounds = it.bounds
+      startRect.bounds = it.bounds
+      startPt.location = e.locationOnScreen
+      setDragCursor(it, e.component.cursor, true)
     }
   }
 
   override fun mouseDragged(e: MouseEvent) {
     val c = e.component
     val p = SwingUtilities.getRoot(c)
-    if (!rect.isEmpty && c is SideLabel && p is Window) {
+    if (!startRect.isEmpty && c is SideLabel && p is Window) {
       val side = Side.getByType(c.cursor.type) ?: return
-      p.setBounds(side.resize.apply(rect, e.point))
+      // Use screen coordinates since the label itself moves while resizing
+      val delta = e.locationOnScreen
+      delta.translate(-startPt.x, -startPt.y)
+      val r = side.resize.apply(Rectangle(startRect), delta)
+      p.bounds = ensureMinimumSize(r, p.minimumSize)
     }
+  }
+
+  override fun mouseReleased(e: MouseEvent) {
+    val p = SwingUtilities.getRoot(e.component)
+    setDragCursor(p, Cursor.getDefaultCursor(), false)
+  }
+
+  // Cover the frame with the glass pane to keep the same cursor while dragging
+  private fun setDragCursor(
+    root: Component?,
+    cursor: Cursor,
+    visible: Boolean,
+  ) {
+    (root as? RootPaneContainer)?.glassPane?.also {
+      it.cursor = cursor
+      it.isVisible = visible
+    }
+  }
+
+  private fun ensureMinimumSize(r: Rectangle, min: Dimension): Rectangle {
+    val width = maxOf(r.width, min.width)
+    val height = maxOf(r.height, min.height)
+    // Keep the opposite edge fixed when dragging the left or top side
+    if (r.x != startRect.x) {
+      r.x += r.width - width
+    }
+    if (r.y != startRect.y) {
+      r.y += r.height - height
+    }
+    r.setSize(width, height)
+    return r
   }
 }
 
@@ -281,6 +319,7 @@ fun main() {
       }
       contentPane = createResizableContentPane("title")
       contentPane.add(createUI())
+      minimumSize = Dimension(100, 100)
       pack()
       setLocationRelativeTo(null)
       isVisible = true
