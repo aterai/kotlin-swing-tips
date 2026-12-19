@@ -8,18 +8,18 @@ import java.math.RoundingMode
 import javax.swing.*
 
 fun createUI(): Component {
-  val split1 = makeSplitPane("Default(ResizeWeight:0.5)")
-  val split2 = makeSplitPane("SplitPaneWrapper(Keep ratio)")
-  val list = listOf(split1, split2)
+  val split1 = createSplitPane("Default(ResizeWeight:0.5)")
+  val split2 = createSplitPane("SplitPaneWrapper(Keep ratio)")
+  val splitPanes = listOf(split1, split2)
   val menu = JMenu("JSplitPane")
   menu.add("resetToPreferredSizes").addActionListener {
-    list.forEach { it.resetToPreferredSizes() }
+    splitPanes.forEach { it.resetToPreferredSizes() }
   }
-  val mb = JMenuBar()
-  mb.add(menu)
+  val menuBar = JMenuBar()
+  menuBar.add(menu)
   EventQueue.invokeLater {
-    split1.rootPane.jMenuBar = mb
-    list.forEach { s -> s.setDividerLocation(.5) }
+    split1.rootPane.jMenuBar = menuBar
+    splitPanes.forEach { s -> s.setDividerLocation(.5) }
   }
   return JPanel(GridLayout(0, 1, 0, 0)).also {
     it.add(split1)
@@ -28,16 +28,16 @@ fun createUI(): Component {
   }
 }
 
-private fun makeSplitPane(title: String): JSplitPane {
+private fun createSplitPane(title: String): JSplitPane {
   val split = JSplitPane(JSplitPane.HORIZONTAL_SPLIT)
   split.border = BorderFactory.createTitledBorder(title)
-  split.leftComponent = makeLabel(Color.CYAN)
-  split.rightComponent = makeLabel(Color.ORANGE)
+  split.leftComponent = createLabel(Color.CYAN)
+  split.rightComponent = createLabel(Color.ORANGE)
   split.resizeWeight = .5
   return split
 }
 
-private fun makeLabel(color: Color): JLabel {
+private fun createLabel(color: Color): JLabel {
   val label = JLabel(" ", SwingConstants.CENTER)
   label.isOpaque = true
   label.background = color
@@ -57,17 +57,25 @@ private class SplitPaneWrapper(
   }
 
   override fun doLayout() {
-    val size = getOrientedSize(split)
-    val loc = split.dividerLocation
+    val oldSize = getOrientedSize(split)
+    if (!split.isShowing || oldSize <= 0) {
+      // The split ratio cannot be computed yet (avoid division by zero)
+      super.doLayout()
+      return
+    }
+    val location = split.dividerLocation
+    // Round the ratio to two decimal places so that rounding errors
+    // do not accumulate over repeated resizing
     val ratio = BigDecimal
-      .valueOf(loc / size.toDouble())
+      .valueOf(location / oldSize.toDouble())
       .setScale(2, RoundingMode.HALF_UP)
+      .toDouble()
     super.doLayout()
-    if (split.isShowing) {
-      EventQueue.invokeLater {
-        val sz = getOrientedSize(split)
-        val iv = (.5 + sz * ratio.toDouble()).toInt()
-        split.dividerLocation = iv
+    EventQueue.invokeLater {
+      val newSize = getOrientedSize(split)
+      // Do not move the divider if the JSplitPane has not been resized
+      if (newSize != oldSize) {
+        split.dividerLocation = Math.round(newSize * ratio).toInt()
       }
     }
   }
