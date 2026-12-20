@@ -170,18 +170,21 @@ private class LocalDateTimeEditor(
     @Throws(ParseException::class)
     override fun stringToValue(text: String): Any {
       val m = model
-      val value = try {
-        adjustFields(m.localDateTime, dateTimeFormatter.parse(text))
-      } catch (ex: DateTimeParseException) {
-        throw ParseException(ex.message, ex.errorIndex).apply { initCause(ex) }
-      } catch (ex: DateTimeException) {
-        // e.g. the pattern "MM/dd" and the text "02/29" in a non-leap year
-        throw ParseException(ex.message, 0).apply { initCause(ex) }
-      }
+      val value = parseDateTime(m.localDateTime, text)
       if (isOutOfRange(value, m)) {
         throw ParseException("$text is out of range", 0)
       }
       return value
+    }
+
+    @Throws(ParseException::class)
+    private fun parseDateTime(base: ChronoLocalDateTime<*>, text: String) = try {
+      adjustFields(base, dateTimeFormatter.parse(text))
+    } catch (ex: DateTimeParseException) {
+      throw ParseException(ex.message, ex.errorIndex).apply { initCause(ex) }
+    } catch (ex: DateTimeException) {
+      // e.g. the pattern "MM/dd" and the text "02/29" in a non-leap year
+      throw ParseException(ex.message, 0).apply { initCause(ex) }
     }
 
     // @see https://tips4java.wordpress.com/2015/04/09/temporal-spinners/

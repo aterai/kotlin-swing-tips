@@ -137,7 +137,7 @@ private class TranslucentCellSelectionLayerUI : LayerUI<JScrollPane>() {
     val scroll = getScrollPane(c) ?: return
     val table = getTable(scroll) ?: return
     if (hasSelectedCells(table) && !table.isEditing) {
-      val g2 = g.create() as? Graphics2D ?: return
+      val g2 = g.create() as Graphics2D
       g2.setRenderingHint(
         RenderingHints.KEY_ANTIALIASING,
         RenderingHints.VALUE_ANTIALIAS_ON,

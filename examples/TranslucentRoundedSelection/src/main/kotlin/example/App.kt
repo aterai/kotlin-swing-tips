@@ -175,6 +175,7 @@ private class RoundedSelectionHighlightPainter : DefaultHighlightPainter(null) {
   }
 
   // Union of the selected text bounds of each row (not the full width of the rows).
+  @Suppress("LoopWithTooManyJumpStatements")
   @Throws(BadLocationException::class)
   private fun getRowsArea(c: JTextComponent, offs0: Int, offs1: Int): Area {
     val mapper = c.ui
@@ -222,9 +223,11 @@ private object GeomUtils {
           polygon.add(Point2D.Double(coords[0], coords[1]))
         }
 
-        PathIterator.SEG_CLOSE -> if (polygon.isNotEmpty()) {
-          polygons.add(polygon)
-          polygon = mutableListOf()
+        PathIterator.SEG_CLOSE -> {
+          if (polygon.isNotEmpty()) {
+            polygons.add(polygon)
+            polygon = mutableListOf()
+          }
         }
       }
       pi.next()

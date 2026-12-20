@@ -163,6 +163,7 @@ private class RadarChartPanel : JPanel() {
   }
 }
 
+@Suppress("TooManyFunctions")
 private object RadarChart {
   const val SIZE = 1000.0
   private const val CENTER = SIZE / 2.0

@@ -48,7 +48,10 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
     drawingCache.clear()
 
     // Pass 1: Draw row contents (whole-row selection background and renderer)
-    forEachVisibleRow(paintBounds, initialPath) { bounds, path, row, expanded, beenExpanded, leaf ->
+    forEachVisibleRow(
+      paintBounds,
+      initialPath,
+    ) { bounds, path, row, expanded, beenExpanded, leaf ->
       paintRow(g, paintBounds, insets, bounds, path, row, expanded, beenExpanded, leaf)
     }
 
@@ -63,6 +66,7 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
   /**
    * Iterates over the visible rows that intersect the paint bounds, starting from initialPath.
    */
+  @Suppress("LoopWithTooManyJumpStatements")
   private fun forEachVisibleRow(
     paintBounds: Rectangle,
     initialPath: TreePath,
@@ -99,7 +103,10 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
       drawingCache[parentPath] = true
       parentPath = parentPath.parentPath
     }
-    forEachVisibleRow(paintBounds, initialPath) { bounds, path, row, expanded, beenExpanded, leaf ->
+    forEachVisibleRow(
+      paintBounds,
+      initialPath,
+    ) { bounds, path, row, expanded, beenExpanded, leaf ->
       paintHorizontalLinesAndControls(
         g,
         paintBounds,
@@ -230,19 +237,17 @@ private class WholeRowSelectableTreeUI : BasicTreeUI() {
     }
   }
 
-  override fun createMouseListener(): MouseListener {
-    return object : MouseHandler() {
-      override fun mousePressed(e: MouseEvent) {
-        super.mousePressed(convertMouseEvent(e))
-      }
+  override fun createMouseListener(): MouseListener = object : MouseHandler() {
+    override fun mousePressed(e: MouseEvent) {
+      super.mousePressed(convertMouseEvent(e))
+    }
 
-      override fun mouseReleased(e: MouseEvent) {
-        super.mouseReleased(convertMouseEvent(e))
-      }
+    override fun mouseReleased(e: MouseEvent) {
+      super.mouseReleased(convertMouseEvent(e))
+    }
 
-      override fun mouseDragged(e: MouseEvent) {
-        super.mouseDragged(convertMouseEvent(e))
-      }
+    override fun mouseDragged(e: MouseEvent) {
+      super.mouseDragged(convertMouseEvent(e))
     }
   }
 

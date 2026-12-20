@@ -132,6 +132,7 @@ private fun createTitledPanel(
 // A JComboBox whose dropdown list is replaced with cascading JList columns.
 // The ComboBoxModel has no elements and holds only the selected TreePath,
 // so the TreeModel children are read lazily when each column is opened.
+@Suppress("TooManyFunctions")
 private class CascaderComboBox(
   private val treeModel: TreeModel,
   private val expandOnHover: Boolean,

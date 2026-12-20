@@ -38,6 +38,7 @@ fun createUI(): Component {
   }
 }
 
+@Suppress("TooManyFunctions")
 private class StatefulButton(
   text: String?,
   private val task: Callable<*>,

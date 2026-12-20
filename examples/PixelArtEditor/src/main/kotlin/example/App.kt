@@ -162,6 +162,7 @@ private fun showErrorMessage(
   JOptionPane.showMessageDialog(parent, msg, "Error", JOptionPane.ERROR_MESSAGE)
 }
 
+@Suppress("TooManyFunctions")
 private class PixelCanvas(
   private val imageWidth: Int,
   private val imageHeight: Int,

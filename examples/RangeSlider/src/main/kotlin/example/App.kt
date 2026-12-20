@@ -129,6 +129,7 @@ private class RangeSliderPanel(
  * Paints the track, the tick marks, the selected range and its values
  * between the two sliders, and lets the user drag the whole range.
  */
+@Suppress("TooManyFunctions")
 private class RangeBar(
   private val lowerSlider: JSlider,
   private val upperSlider: JSlider,

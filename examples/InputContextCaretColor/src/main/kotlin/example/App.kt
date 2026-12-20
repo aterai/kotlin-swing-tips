@@ -36,7 +36,7 @@ private class InputContextCaret : DefaultCaret() {
   private fun isCompositionEnabled(context: InputContext?) = try {
     // The context is null while the component is not in a window
     context?.isCompositionEnabled == true
-  } catch (ex: UnsupportedOperationException) {
+  } catch (_: UnsupportedOperationException) {
     // No input method is available, or it cannot report its composition state
     false
   }

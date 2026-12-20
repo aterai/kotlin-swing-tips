@@ -145,8 +145,18 @@ private class AngleDial(
     g2.color = background
     g2.fill(createCircle(0.0, 0.0, CENTER_DOT_RADIUS))
 
-    // Handle: a dimple pressed into the dial face, shadow at the top-left,
-    // highlight at the bottom-right.
+    paintHandle(g2, innerArea, dialColor, foreground)
+    g2.dispose()
+  }
+
+  // Handle: a dimple pressed into the dial face, shadow at the top-left,
+  // highlight at the bottom-right.
+  private fun paintHandle(
+    g2: Graphics2D,
+    innerArea: Rectangle,
+    dialColor: Color,
+    foreground: Color,
+  ) {
     val handleShape = createHandleShape(innerArea)
     val handleBounds = handleShape.bounds2D
     g2.paint = LinearGradientPaint(
@@ -166,8 +176,6 @@ private class AngleDial(
       interpolateColor(dialColor, Color.BLACK, .3)
     }
     g2.draw(handleShape)
-
-    g2.dispose()
   }
 
   // Handle circle for the current model value, relative to the inner-area center.

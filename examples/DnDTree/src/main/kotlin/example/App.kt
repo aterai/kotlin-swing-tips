@@ -159,8 +159,9 @@ private class DnDTree : JTree() {
       val path = getPathForLocation(pt.x, pt.y)
       val node = draggedPath?.lastPathComponent as? MutableTreeNode
       val target = path?.lastPathComponent as? MutableTreeNode
-      val supported = e.isDataFlavorSupported(TreeNodeTransferable.FLAVOR)
-      if (supported && canDrop(path) && node != null && target != null) {
+      val droppable =
+        e.isDataFlavorSupported(TreeNodeTransferable.FLAVOR) && canDrop(path)
+      if (droppable && node != null && target != null) {
         e.acceptDrop(DnDConstants.ACTION_MOVE)
         moveNode(node, target)
         e.dropComplete(true)

@@ -350,18 +350,13 @@ class DirectoryBreadcrumb(
       if (s == "~" || s.startsWith("~/") || s.startsWith("~" + File.separator)) {
         s = System.getProperty("user.home") + s.substring(1)
       }
-      if (s.isEmpty()) {
-        return null
+      val p = try {
+        if (s.isEmpty()) null else base.resolve(s).toAbsolutePath().normalize()
+      } catch (_: InvalidPathException) {
+        null
       }
-      var p = try {
-        base.resolve(s).toAbsolutePath().normalize()
-      } catch (ex: InvalidPathException) {
-        return null
-      }
-      if (Files.isRegularFile(p)) {
-        p = p.parent
-      }
-      return p?.takeIf { Files.isDirectory(it) }
+      val dir = if (p != null && Files.isRegularFile(p)) p.parent else p
+      return dir?.takeIf { Files.isDirectory(it) }
     }
   }
 }
@@ -414,16 +409,21 @@ private class BreadcrumbLayout : LayoutManager {
       (parent.componentCount - FIXED_COUNT).coerceAtLeast(0) / 2
 
     // hidden: number of hidden directory buttons (counted from the left)
-    private fun isShown(index: Int, hidden: Int): Boolean {
-      if (index < ELLIPSIS_INDEX) {
-        return true
-      } else if (index == ELLIPSIS_INDEX) {
-        return hidden > 0
+    private fun isShown(index: Int, hidden: Int) = when {
+      index < ELLIPSIS_INDEX -> {
+        true
       }
-      val pair = (index - FIXED_COUNT) / 2
-      val isButton = (index - FIXED_COUNT) % 2 == 0
-      // The separator of the last hidden pair stays visible next to the ellipsis
-      return if (isButton) pair >= hidden else pair >= hidden - 1
+
+      index == ELLIPSIS_INDEX -> {
+        hidden > 0
+      }
+
+      else -> {
+        val pair = (index - FIXED_COUNT) / 2
+        val isButton = (index - FIXED_COUNT) % 2 == 0
+        // The separator of the last hidden pair stays visible next to the ellipsis
+        if (isButton) pair >= hidden else pair >= hidden - 1
+      }
     }
 
     private fun getLayoutSize(parent: Container, hidden: Int): Dimension {
@@ -592,6 +592,7 @@ class DirEntry private constructor(
     directory,
   )
 
+  @Suppress("TooManyFunctions")
   companion object {
     // Icons of regular files are cached by extension, except for the types
     // whose icon is embedded in each file
@@ -815,7 +816,7 @@ private class DirectoryPopupMenu(
       addEntries(worker.get())
     } catch (ex: InterruptedException) {
       Thread.currentThread().interrupt()
-    } catch (ex: ExecutionException) {
+    } catch (_: ExecutionException) {
       add(createInfoItem("(Access denied)"))
     }
     pack()

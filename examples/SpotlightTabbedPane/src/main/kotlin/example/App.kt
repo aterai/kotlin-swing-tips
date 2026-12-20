@@ -40,6 +40,7 @@ private fun createPanel(title: String): Component {
   }
 }
 
+@Suppress("TooManyFunctions")
 private class SpotlightTabbedPaneUI : BasicTabbedPaneUI() {
   private val timer = Timer(16) { stepSpotlight() }
   private var spotlight: Rectangle2D.Double? = null

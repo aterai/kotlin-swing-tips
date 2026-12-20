@@ -120,8 +120,11 @@ private class AboveCellToolTipTree(
 
   override fun getToolTipLocation(e: MouseEvent): Point? {
     // getPathForLocation(...) returns null unless the point is inside the node cell bounds
-    val path = getPathForLocation(e.x, e.y) ?: return null
-    val cellBounds = getPathBounds(path) ?: return null
+    val path = getPathForLocation(e.x, e.y)
+    val cellBounds = path?.let { getPathBounds(it) }
+    if (path == null || cellBounds == null) {
+      return null
+    }
     val row = getRowForPath(path)
     val node = path.lastPathComponent
     val hasFocus = hasFocus() && leadSelectionRow == row

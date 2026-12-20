@@ -25,7 +25,9 @@ fun createUI(): Component {
 
 private fun createModel(): ListModel<String> {
   val model = DefaultListModel<String>()
-  (0..<5000).map { it.toString() }.forEach { model.addElement(it) }
+  for (i in 0..<5000) {
+    model.addElement(i.toString())
+  }
   return model
 }
 

@@ -324,6 +324,7 @@ private enum class InputDistribution {
 // Sorting Algorithm Animations from Programming Pearls
 // http://www.cs.bell-labs.com/cm/cs/pearls/sortanim.html
 // modified by aterai aterai@outlook.com
+@Suppress("TooManyFunctions")
 private open class SortingTask(
   private val algorithm: SortAlgorithm,
   private val array: MutableList<Double>,
