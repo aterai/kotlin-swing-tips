@@ -10,17 +10,19 @@ fun createUI(): Component {
   box.add(Box.createVerticalStrut(5))
 
   val bg1 = ButtonGroup()
-  box.add(makeButtonGroupPanel("Default", bg1))
+  box.add(createButtonGroupPanel("Default", bg1))
   box.add(Box.createVerticalStrut(5))
 
   val bg2 = ButtonGroup()
-  val buttons = makeButtonGroupPanel("FocusTraversalPolicy", bg2)
+  val buttons = createButtonGroupPanel("FocusTraversalPolicy", bg2)
   buttons.isFocusTraversalPolicyProvider = true
   buttons.focusTraversalPolicy = object : LayoutFocusTraversalPolicy() {
     override fun getDefaultComponent(focusCycleRoot: Container): Component {
       val selection = bg2.selection
-      return focusCycleRoot.components.first {
-        (it as? JRadioButton)?.model == selection
+      // Return the selected JRadioButton if it can receive the focus,
+      // otherwise fall back to the default component of the layout.
+      return focusCycleRoot.components.firstOrNull {
+        it is AbstractButton && it.model == selection && accept(it)
       } ?: super.getDefaultComponent(focusCycleRoot)
     }
   }
@@ -33,10 +35,10 @@ fun createUI(): Component {
     bg2.clearSelection()
   }
 
-  val b = Box.createHorizontalBox()
-  b.add(Box.createHorizontalGlue())
-  b.add(clear)
-  box.add(b)
+  val footer = Box.createHorizontalBox()
+  footer.add(Box.createHorizontalGlue())
+  footer.add(clear)
+  box.add(footer)
 
   return JPanel(BorderLayout()).also {
     it.add(box, BorderLayout.NORTH)
@@ -44,15 +46,15 @@ fun createUI(): Component {
   }
 }
 
-private fun makeButtonGroupPanel(
+private fun createButtonGroupPanel(
   title: String,
   bg: ButtonGroup,
 ): Container {
   val p = JPanel()
-  listOf("aaa", "bbb", "ccc", "ddd", "eee").forEach {
-    val rb = JRadioButton(it, "ccc" == it)
-    bg.add(rb)
-    p.add(rb)
+  listOf("aaa", "bbb", "ccc", "ddd", "eee").forEach { text ->
+    val radio = JRadioButton(text, "ccc" == text)
+    bg.add(radio)
+    p.add(radio)
   }
   p.border = BorderFactory.createTitledBorder(title)
   return p
