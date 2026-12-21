@@ -10,36 +10,35 @@ fun createUI(): Component {
   val box = Box.createVerticalBox()
   box.setBorder(BorderFactory.createEmptyBorder(16, 8, 16, 8))
   box.add(spinner)
-  val mb = JMenuBar()
-  mb.add(LookAndFeelUtils.createLookAndFeelMenu())
-  mb.add(makeCheckBox())
+  val menuBar = JMenuBar()
+  menuBar.add(LookAndFeelUtils.createLookAndFeelMenu())
+  menuBar.add(createCheckBox())
   return JPanel(BorderLayout(5, 5)).also {
-    EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
+    EventQueue.invokeLater { it.rootPane.jMenuBar = menuBar }
     it.add(box, BorderLayout.NORTH)
     it.add(JScrollPane(info))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeCheckBox(): Component {
+private fun createCheckBox(): JCheckBox {
   val key = "Spinner.editorBorderPainted"
   val check = object : JCheckBox(key) {
     override fun updateUI() {
       super.updateUI()
-      val def = UIManager.getLookAndFeelDefaults()
-      val b = def.getBoolean(key)
-      val o = def[key]
-      val lnf = UIManager.getLookAndFeel().javaClass.getName()
-      val name = lnf.substring(lnf.lastIndexOf('.') + 1)
-      info.append("%s: %s=%s%n".format(name, key, o?.let { b }))
-      setSelected(b)
-      UIManager.put(key, b)
+      // UIManager.put(...) is kept across LookAndFeel changes,
+      // so reset the value to the default of the current LookAndFeel
+      val value = UIManager.getLookAndFeelDefaults()[key]
+      val painted = value == true
+      val name = UIManager.getLookAndFeel().javaClass.simpleName
+      info.append("%s: %s=%s%n".format(name, key, value))
+      setSelected(painted)
+      UIManager.put(key, painted)
       SwingUtilities.updateComponentTreeUI(spinner)
     }
   }
-  check.addActionListener { e ->
-    val src = e?.source as? JCheckBox
-    UIManager.put(key, src?.isSelected == true)
+  check.addActionListener {
+    UIManager.put(key, check.isSelected)
     SwingUtilities.updateComponentTreeUI(spinner)
   }
   check.setOpaque(false)
