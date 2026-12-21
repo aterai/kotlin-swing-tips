@@ -2,15 +2,14 @@ package example
 
 import java.awt.*
 import java.awt.event.ItemEvent
-import java.awt.event.ItemListener
 import java.awt.event.MouseEvent
 import javax.swing.*
 import javax.swing.plaf.LayerUI
 
 fun createUI(): Component {
   val tabbedPane = object : JTabbedPane() {
-    private val popup1 = makeTabPopupMenu()
-    private val popup2 = makeTabAreaPopupMenu()
+    private val popup1 = createTabPopupMenu()
+    private val popup2 = createTabAreaPopupMenu()
 
     override fun updateUI() {
       super.updateUI()
@@ -44,21 +43,23 @@ private fun getTabAreaBounds(tabbedPane: JTabbedPane): Rectangle {
   val r = SwingUtilities.calculateInnerArea(tabbedPane, null)
   val cr = tabbedPane.selectedComponent?.bounds ?: Rectangle()
   val tp = tabbedPane.tabPlacement
-  // Note: BasicTabbedPaneUI#getTabAreaInsets() causes rotation
-  val i1 = UIManager.getInsets("TabbedPane.tabAreaInsets")
-  val i2 = UIManager.getInsets("TabbedPane.contentBorderInsets")
+  // Note: don't call BasicTabbedPaneUI#getTabAreaInsets(),
+  // because it causes rotation.
+  val i1 = getInsets("TabbedPane.tabAreaInsets")
+  val i2 = getInsets("TabbedPane.contentBorderInsets")
   if (tp == SwingConstants.TOP || tp == SwingConstants.BOTTOM) {
     r.height -= cr.height + i1.top + i1.bottom + i2.top + i2.bottom
     // r.x += i1.left
-    r.y += if (tp == SwingConstants.TOP) {
-      i1.top
+    // cr.y is already relative to the JTabbedPane, so assign it instead of adding.
+    r.y = if (tp == SwingConstants.TOP) {
+      r.y + i1.top
     } else {
       cr.y + cr.height + i1.bottom + i2.bottom
     }
   } else {
     r.width -= cr.width + i1.top + i1.bottom + i2.left + i2.right
-    r.x += if (tp == SwingConstants.LEFT) {
-      i1.top
+    r.x = if (tp == SwingConstants.LEFT) {
+      r.x + i1.top
     } else {
       cr.x + cr.width + i1.bottom + i2.right
     }
@@ -67,42 +68,24 @@ private fun getTabAreaBounds(tabbedPane: JTabbedPane): Rectangle {
   return r
 }
 
-private fun makeTabPopupMenu(): JPopupMenu {
+// Some LookAndFeels, such as Nimbus, do not define these insets.
+private fun getInsets(key: String) = UIManager.getInsets(key) ?: Insets(0, 0, 0, 0)
+
+private fun createTabPopupMenu(): JPopupMenu {
   val popup = JPopupMenu()
-  popup.add("New tab").addActionListener {
-    (popup.invoker as? JTabbedPane)?.also {
-      val title = "Title: " + it.tabCount
-      it.addTab(title, JScrollPane(JTextArea()))
-      it.selectedIndex = it.tabCount - 1
-    }
-  }
+  popup.add("New tab").addActionListener { addNewTab(popup) }
   popup.addSeparator()
   val rename = popup.add("Rename")
-  rename.addActionListener {
-    (popup.invoker as? JTabbedPane)?.also { tabbedPane ->
-      val name = tabbedPane.getTitleAt(tabbedPane.selectedIndex)
-      val textField = JTextField(name)
-      val result = JOptionPane.showConfirmDialog(
-        tabbedPane,
-        textField,
-        rename.text,
-        JOptionPane.OK_CANCEL_OPTION,
-        JOptionPane.PLAIN_MESSAGE,
-      )
-      if (result == JOptionPane.OK_OPTION) {
-        val str = textField.text.trim { it <= ' ' }
-        if (str != name) {
-          tabbedPane.setTitleAt(tabbedPane.selectedIndex, str)
-        }
-      }
-    }
-  }
+  rename.addActionListener { renameTab(popup) }
   popup.addSeparator()
   val close = popup.add("Close")
   close.accelerator = KeyStroke.getKeyStroke("ctrl F4")
   close.addActionListener {
     (popup.invoker as? JTabbedPane)?.also {
-      it.remove(it.selectedIndex)
+      val idx = it.selectedIndex
+      if (idx >= 0) {
+        it.removeTabAt(idx)
+      }
     }
   }
   val closeAll = popup.add("Close all")
@@ -110,47 +93,78 @@ private fun makeTabPopupMenu(): JPopupMenu {
     (popup.invoker as? JTabbedPane)?.removeAll()
   }
   val closeAllButActive = popup.add("Close all but active")
-  closeAllButActive.addActionListener {
-    (popup.invoker as? JTabbedPane)?.also {
-      val idx = it.selectedIndex
-      val title = it.getTitleAt(idx)
-      val cmp = it.getComponentAt(idx)
-      it.removeAll()
-      it.addTab(title, cmp)
-    }
-  }
+  closeAllButActive.addActionListener { closeAllButActiveTab(popup) }
   return popup
 }
 
-private fun makeTabAreaPopupMenu(): JPopupMenu {
-  val popup = JPopupMenu()
-  popup.add("New tab").addActionListener {
-    (popup.invoker as? JTabbedPane)?.also {
-      val title = "Title: " + it.tabCount
-      it.addTab(title, JScrollPane(JTextArea()))
-      it.selectedIndex = it.tabCount - 1
+private fun addNewTab(popup: JPopupMenu) {
+  (popup.invoker as? JTabbedPane)?.also {
+    val title = "Title: " + it.tabCount
+    it.addTab(title, JScrollPane(JTextArea()))
+    it.selectedIndex = it.tabCount - 1
+  }
+}
+
+private fun renameTab(popup: JPopupMenu) {
+  val tabs = popup.invoker as? JTabbedPane ?: return
+  val idx = tabs.selectedIndex
+  if (idx < 0) {
+    return
+  }
+  val name = tabs.getTitleAt(idx)
+  val textField = JTextField(name)
+  val result = JOptionPane.showConfirmDialog(
+    tabs,
+    textField,
+    "Rename",
+    JOptionPane.OK_CANCEL_OPTION,
+    JOptionPane.PLAIN_MESSAGE,
+  )
+  if (result == JOptionPane.OK_OPTION) {
+    val str = textField.text.trim()
+    if (str != name) {
+      tabs.setTitleAt(idx, str)
     }
   }
+}
+
+private fun closeAllButActiveTab(popup: JPopupMenu) {
+  val tabs = popup.invoker as? JTabbedPane ?: return
+  val idx = tabs.selectedIndex
+  // Remove the other tabs instead of re-adding the active one,
+  // so that its icon, tooltip and tab component are kept.
+  for (i in tabs.tabCount - 1 downTo 0) {
+    if (i != idx) {
+      tabs.removeTabAt(i)
+    }
+  }
+}
+
+private fun createTabAreaPopupMenu(): JPopupMenu {
+  val popup = JPopupMenu()
+  popup.add("New tab").addActionListener { addNewTab(popup) }
   popup.addSeparator()
   val group = ButtonGroup()
-  val handler = ItemListener {
-    val c = popup.invoker
-    if (it.stateChange == ItemEvent.SELECTED && c is JTabbedPane) {
-      val m = group.selection
-      val tp = TabPlacement.valueOf(m.actionCommand)
-      c.tabPlacement = tp.placement
-    }
-  }
-  TabPlacement.entries.forEach {
-    val name = it.name
-    val selected = it == TabPlacement.TOP
-    val item = JRadioButtonMenuItem(name, selected)
-    item.addItemListener(handler)
-    item.actionCommand = name
+  for (tp in TabPlacement.entries) {
+    val item = createTabPlacementItem(popup, tp)
     popup.add(item)
     group.add(item)
   }
   return popup
+}
+
+private fun createTabPlacementItem(
+  popup: JPopupMenu,
+  tp: TabPlacement,
+): JMenuItem {
+  val item = JRadioButtonMenuItem(tp.name, tp == TabPlacement.TOP)
+  item.addItemListener {
+    val c = popup.invoker
+    if (it.stateChange == ItemEvent.SELECTED && c is JTabbedPane) {
+      c.tabPlacement = tp.placement
+    }
+  }
+  return item
 }
 
 private fun makeTestLayer(): LayerUI<JTabbedPane> {
