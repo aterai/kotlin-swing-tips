@@ -4,6 +4,7 @@ import java.awt.*
 import javax.swing.*
 import javax.swing.table.DefaultTableModel
 import javax.swing.table.JTableHeader
+import javax.swing.table.TableCellRenderer
 import javax.swing.table.TableModel
 
 fun createUI(): Component {
@@ -11,6 +12,17 @@ fun createUI(): Component {
   table.autoCreateRowSorter = true
   val footer = JTableHeader(table.columnModel)
   footer.table = table
+  // WindowsTableHeaderUI replaces a UIResource default renderer with its
+  // XPDefaultRenderer, which overwrites the UI's header field with
+  // table.getTableHeader(). The footer UI would then fail to uninstall its
+  // mouse listener on a LookAndFeel change, and the duplicated listeners
+  // would move a dragged column twice. A non-UIResource renderer that
+  // delegates to the table header's renderer avoids this.
+  footer.defaultRenderer =
+    TableCellRenderer { t, value, isSelected, hasFocus, row, column ->
+      val r = table.tableHeader.defaultRenderer
+      r.getTableCellRendererComponent(t, value, isSelected, hasFocus, row, column)
+    }
   val south = JScrollPane()
   val vp = JViewport()
   vp.view = footer
