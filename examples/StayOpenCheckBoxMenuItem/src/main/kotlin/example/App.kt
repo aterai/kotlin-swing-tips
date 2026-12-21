@@ -32,20 +32,21 @@ fun createUI(): Component {
       isFocusPainted = false
     }
 
-    override fun getMinimumSize(): Dimension {
+    // Stretch the JCheckBox to the full width of the JPopupMenu (BoxLayout)
+    // so that clicking on the blank area to the right of the text also toggles it
+    override fun getMaximumSize(): Dimension {
       val d = preferredSize
       d.width = Short.MAX_VALUE.toInt()
       return d
     }
   }
   popup.add(check)
-  popup.add(makeStayOpenCheckBoxMenuItem(JMenuItem("JMenuItem + JCheckBox")))
+  popup.add(createStayOpenCheckBoxMenuItem(JMenuItem("JMenuItem + JCheckBox")))
   popup.add(JCheckBoxMenuItem("JCheckBoxMenuItem"))
   popup.add(JCheckBoxMenuItem("keeping open #1")).addActionListener { e ->
-    // println("ActionListener")
-    val c = e.source as? Component
-    val pop = SwingUtilities.getAncestorOfClass(JPopupMenu::class.java, c)
-    (pop as? JPopupMenu)?.isVisible = true
+    // Reopen the JPopupMenu that was closed by the click
+    val src = e.source as? Component
+    SwingUtilities.getAncestorOfClass(JPopupMenu::class.java, src)?.isVisible = true
   }
 
   val mi = object : JCheckBoxMenuItem("keeping open #2") {
@@ -53,7 +54,8 @@ fun createUI(): Component {
       super.updateUI()
       val tmp = object : BasicCheckBoxMenuItemUI() {
         override fun doClick(msm: MenuSelectionManager) {
-          // println("MenuSelectionManager: doClick")
+          // Do not call super.doClick(msm), which clears the selected path
+          // and closes the JPopupMenu, and only toggle the check state
           menuItem.doClick(0)
         }
       }
@@ -70,7 +72,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeStayOpenCheckBoxMenuItem(mi: JMenuItem): JMenuItem {
+private fun createStayOpenCheckBoxMenuItem(mi: JMenuItem): JMenuItem {
   val text = mi.text
   mi.text = " "
   mi.layout = BorderLayout()
@@ -95,8 +97,8 @@ private fun makeStayOpenCheckBoxMenuItem(mi: JMenuItem): JMenuItem {
 private class DispatchParentHandler : MouseInputAdapter() {
   private fun dispatchEvent(e: MouseEvent) {
     val src = e.component
-    val tgt = SwingUtilities.getUnwrappedParent(src)
-    tgt.dispatchEvent(SwingUtilities.convertMouseEvent(src, e, tgt))
+    val parent = SwingUtilities.getUnwrappedParent(src)
+    parent.dispatchEvent(SwingUtilities.convertMouseEvent(src, e, parent))
   }
 
   override fun mouseEntered(e: MouseEvent) {
