@@ -22,11 +22,11 @@ fun createUI(): Component {
 
   val box = Box.createHorizontalBox()
   box.add(Box.createHorizontalGlue())
-  box.add(makeButton(-5, field))
-  box.add(makeButton(-1, field))
+  box.add(createButton(-5, field))
+  box.add(createButton(-1, field))
   box.add(field)
-  box.add(makeButton(+1, field))
-  box.add(makeButton(+5, field))
+  box.add(createButton(+1, field))
+  box.add(createButton(+5, field))
   box.add(Box.createHorizontalGlue())
 
   return JPanel(GridBagLayout()).also {
@@ -35,64 +35,60 @@ fun createUI(): Component {
   }
 }
 
-private fun makeButton(
-  extent: Int,
+private fun createButton(
+  step: Int,
   view: JTextField,
 ): JButton {
-  val title = "%+d".format(extent)
+  val title = "%+d".format(step)
   val button = object : JButton(title) {
     override fun getMaximumSize() = Dimension(50, 50)
   }
-  val handler = AutoRepeatHandler(extent, view)
+  val handler = AutoRepeatHandler(step, view)
   button.addActionListener(handler)
   button.addMouseListener(handler)
   return button
 }
 
 private class AutoRepeatHandler(
-  extent: Int,
+  step: Int,
   private val view: JTextComponent,
 ) : MouseAdapter(),
   ActionListener {
   private val autoRepeatTimer = Timer(60, this)
-  private val extent = BigInteger.valueOf(extent.toLong())
-  private var arrowButton: JButton? = null
+  private val step = BigInteger.valueOf(step.toLong())
+  private var pressedButton: AbstractButton? = null
 
   init {
     autoRepeatTimer.initialDelay = 300
   }
 
   override fun actionPerformed(e: ActionEvent) {
-    val o = e.source
-    if (o is Timer) {
-      arrowButton?.also {
-        if (!it.model.isPressed && autoRepeatTimer.isRunning) {
-          autoRepeatTimer.stop()
-          // arrowButton = null
-        }
-      }
-    } else if (o is JButton) {
-      arrowButton = o
+    if (e.source is Timer && isReleased()) {
+      // The button has already been released: stop repeating without updating the value
+      autoRepeatTimer.stop()
+      return
     }
     val i = BigInteger(view.text)
-    view.text = i.add(extent).toString()
+    view.text = i.add(step).toString()
   }
 
+  private fun isReleased() = pressedButton?.model?.isPressed != true
+
   override fun mousePressed(e: MouseEvent) {
-    if (SwingUtilities.isLeftMouseButton(e) && e.component.isEnabled) {
+    val c = e.component
+    val pressed = SwingUtilities.isLeftMouseButton(e) && c.isEnabled
+    if (pressed && c is AbstractButton) {
+      pressedButton = c
       autoRepeatTimer.start()
     }
   }
 
   override fun mouseReleased(e: MouseEvent) {
     autoRepeatTimer.stop()
-    // arrowButton = null
   }
 
   override fun mouseExited(e: MouseEvent) {
-    if (autoRepeatTimer.isRunning) {
-      autoRepeatTimer.stop()
-    }
+    autoRepeatTimer.stop()
   }
 }
 
