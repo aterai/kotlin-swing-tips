@@ -8,9 +8,12 @@ import javax.swing.table.TableCellRenderer
 import javax.swing.table.TableModel
 
 fun createUI(): Component {
-  val table = JTable(makeModel())
+  val table = JTable(createModel())
   table.autoCreateRowSorter = true
+  // The footer shares the TableColumnModel with the header,
+  // so column moves and width changes in the header are synchronized
   val footer = JTableHeader(table.columnModel)
+  // Setting the parent JTable enables sorting by clicking a footer column
   footer.table = table
   // WindowsTableHeaderUI replaces a UIResource default renderer with its
   // XPDefaultRenderer, which overwrites the UI's header field with
@@ -23,21 +26,21 @@ fun createUI(): Component {
       val r = table.tableHeader.defaultRenderer
       r.getTableCellRendererComponent(t, value, isSelected, hasFocus, row, column)
     }
-  val south = JScrollPane()
-  val vp = JViewport()
-  vp.view = footer
-  south.columnHeader = vp
+  // Wrap the footer in a JScrollPane column header to draw it with the same
+  // look as the table header (the empty viewport has zero preferred height)
+  val footerScroll = JScrollPane()
+  footerScroll.setColumnHeaderView(footer)
   val p = JPanel(BorderLayout())
   p.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
   p.add(JScrollPane(table))
-  p.add(south, BorderLayout.SOUTH)
+  p.add(footerScroll, BorderLayout.SOUTH)
   return JPanel(BorderLayout()).also {
     it.add(p)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeModel(): TableModel {
+private fun createModel(): TableModel {
   val columnNames = arrayOf("String", "Integer", "Boolean")
   val data = arrayOf<Array<Any>>(
     arrayOf("aaa", 12, true),
