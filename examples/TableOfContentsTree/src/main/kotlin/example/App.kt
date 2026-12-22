@@ -61,23 +61,19 @@ private data class TableOfContents(
 }
 
 private class TableOfContentsTreeCellRenderer : DefaultTreeCellRenderer() {
-  private var pn = -1
-  private val pnPt = Point()
-  private var rxs = 0
-  private var rxe = 0
+  private var pageNumber = -1
+  private var baseline = 0
+  private var leaderStart = 0
+
+  // The following x coordinates are in the JTree coordinate system
+  private var leaderEnd = 0
+  private var rightEdge = 0
   private var isSynth = false
   private val renderer = object : JPanel(BorderLayout()) {
     override fun paintComponent(g: Graphics) {
       super.paintComponent(g)
-      if (pn >= 0) {
-        val str = "%3d".format(pn)
-        val metrics = g.fontMetrics
-        val g2 = g.create() as? Graphics2D ?: return
-        g2.paint = if (isSynth) foreground else getTextNonSelectionColor()
-        g2.drawString(str, pnPt.x - x - metrics.stringWidth(str), pnPt.y)
-        g2.stroke = READER
-        g2.drawLine(rxs, pnPt.y, rxe - x - metrics.stringWidth("000"), pnPt.y)
-        g2.dispose()
+      if (pageNumber >= 0) {
+        drawLeader(g, x, if (isSynth) foreground else getTextNonSelectionColor())
       }
     }
 
@@ -94,6 +90,23 @@ private class TableOfContentsTreeCellRenderer : DefaultTreeCellRenderer() {
     if (isSynth) {
       setBackgroundSelectionColor(Color(0x0, true))
     }
+  }
+
+  // The renderer panel is placed at the node location (offsetX), so convert
+  // the x coordinates from the JTree coordinate system to the panel's one
+  private fun drawLeader(
+    g: Graphics,
+    offsetX: Int,
+    color: Color,
+  ) {
+    val g2 = g.create() as? Graphics2D ?: return
+    val str = pageNumber.toString()
+    val right = rightEdge - offsetX
+    g2.color = color
+    g2.drawString(str, right - g2.fontMetrics.stringWidth(str), baseline)
+    g2.stroke = LEADER
+    g2.drawLine(leaderStart, baseline, leaderEnd - offsetX, baseline)
+    g2.dispose()
   }
 
   override fun getTreeCellRendererComponent(
@@ -118,6 +131,7 @@ private class TableOfContentsTreeCellRenderer : DefaultTreeCellRenderer() {
     return if (c is JLabel && toc is TableOfContents) {
       getTocRenderer(c, tree, toc)
     } else {
+      pageNumber = -1
       c
     }
   }
@@ -129,21 +143,30 @@ private class TableOfContentsTreeCellRenderer : DefaultTreeCellRenderer() {
   ): Component {
     renderer.removeAll()
     renderer.add(c, BorderLayout.WEST)
+    // Use the same font as the node to measure and draw the page number
+    renderer.font = c.font
     if (isSynth) {
       renderer.foreground = c.foreground
     }
     val gap = c.iconTextGap
     val d = c.preferredSize
-    pnPt.setLocation(tree.width - gap, c.getBaseline(d.width, d.height))
-    pn = toc.page
-    rxs = d.width + gap
-    rxe = tree.width - tree.insets.right - gap
+    if (tree.isFixedRowHeight) {
+      d.height = tree.rowHeight
+    }
+    pageNumber = toc.page
+    baseline = c.getBaseline(d.width, d.height)
+    leaderStart = d.width + gap
+    // Exclude the tree insets (e.g. TitledBorder) so that the page number
+    // does not overlap the border
+    rightEdge = tree.width - tree.insets.right - gap
+    val pageNumMaxWidth = c.getFontMetrics(c.font).stringWidth("000")
+    leaderEnd = rightEdge - pageNumMaxWidth - gap
     renderer.isOpaque = false
     return renderer
   }
 
   companion object {
-    private val READER = BasicStroke(
+    private val LEADER = BasicStroke(
       1f,
       BasicStroke.CAP_BUTT,
       BasicStroke.JOIN_MITER,
@@ -166,56 +189,62 @@ private class TableOfContentsTree(
   }
 
   override fun paintComponent(g: Graphics) {
+    // Clear the whole area, since the leaders and page numbers are drawn
+    // outside the node bounds
     g.color = background
     g.fillRect(0, 0, width, height)
     super.paintComponent(g)
-    val g2 = g.create() as? Graphics2D
-    val pageNumMaxWidth = g.fontMetrics.stringWidth("000")
-    val maxX = SwingUtilities.calculateInnerArea(this, null).maxX
     val rect = visibleRect
+    // Only the rows within the visible area need to be painted
+    val firstRow = getClosestRowForLocation(rect.x, rect.y)
+    val lastRow = getClosestRowForLocation(rect.x, rect.y + rect.height - 1)
     val tcr = getCellRenderer() as? DefaultTreeCellRenderer
-    if (g2 == null || tcr == null) {
+    if (firstRow < 0 || tcr == null) {
       return
     }
-    for (i in 0..<rowCount) {
+    val g2 = g.create() as? Graphics2D ?: return
+    val pageNumMaxWidth = g2.fontMetrics.stringWidth("000")
+    val maxX = SwingUtilities.calculateInnerArea(this, null).maxX.toInt()
+    for (i in firstRow..lastRow) {
       val r = getRowBounds(i)
       if (rect.intersects(r)) {
-        drawReader(g2, tcr, pageNumMaxWidth, maxX.toInt(), i)
+        drawLeader(g2, tcr, pageNumMaxWidth, maxX, i)
       }
     }
     g2.dispose()
   }
 
-  private fun drawReader(
+  private fun drawLeader(
     g2: Graphics2D,
     tcr: DefaultTreeCellRenderer,
     pageNumMaxWidth: Int,
     maxX: Int,
-    i: Int,
+    row: Int,
   ) {
-    val node = getPathForRow(i).lastPathComponent as? DefaultMutableTreeNode
-    val r = getRowBounds(i)
+    val node = getPathForRow(row).lastPathComponent as? DefaultMutableTreeNode
+    val r = getRowBounds(row)
     (node?.userObject as? TableOfContents)?.also {
-      val pn = it.page.toString()
-      g2.paint = if (isSynth && isRowSelected(i)) {
-        tcr.textSelectionColor
-      } else {
-        foreground
-      }
-      val x1 = maxX - g2.fontMetrics.stringWidth(pn)
+      val pageNumber = it.page.toString()
+      g2.paint = getPageNumberColor(row, tcr)
+      val x1 = maxX - g2.fontMetrics.stringWidth(pageNumber)
       val y = r.y + ((tcr as? Component)?.getBaseline(r.width, r.height) ?: 0)
-      g2.drawString(pn, x1, y)
+      g2.drawString(pageNumber, x1, y)
       val gap = 5
       val x2 = maxX - pageNumMaxWidth
       val s = g2.stroke
-      g2.stroke = READER
+      g2.stroke = LEADER
       g2.drawLine(r.x + r.width + gap, y, x2 - gap, y)
       g2.stroke = s
     }
   }
 
+  private fun getPageNumberColor(
+    row: Int,
+    tcr: DefaultTreeCellRenderer,
+  ) = if (isSynth && isRowSelected(row)) tcr.textSelectionColor else foreground
+
   companion object {
-    private val READER = BasicStroke(
+    private val LEADER = BasicStroke(
       1f,
       BasicStroke.CAP_BUTT,
       BasicStroke.JOIN_MITER,
