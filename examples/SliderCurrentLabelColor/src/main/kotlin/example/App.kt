@@ -1,16 +1,18 @@
 package example
 
 import java.awt.*
-import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.*
+import javax.swing.event.ChangeEvent
+import javax.swing.event.ChangeListener
 
 fun createUI(): Component {
-  val slider1 = makeSlider()
-  setCurrentLabelListener(slider1)
+  val slider1 = createSlider()
+  slider1.model.addChangeListener(SliderLabelChangeListener(slider1))
 
-  val list2 = listOf("A", "B", "C", "D", "E")
-  val slider2 = JSlider(0, list2.size - 1, 0)
-  setCurrentLabelListener(slider2)
+  val texts = listOf("A", "B", "C", "D", "E")
+  val slider2 = JSlider(0, texts.size - 1, 0)
+  val listener = SliderLabelChangeListener(slider2)
+  slider2.model.addChangeListener(listener)
   slider2.snapToTicks = true
   slider2.paintTicks = true
   slider2.paintLabels = true
@@ -19,25 +21,24 @@ fun createUI(): Component {
   if (labelTable is Map<*, *>) {
     labelTable.forEach { key, value ->
       if (key is Int && value is JLabel) {
-        updateLabel(list2, slider2, key, value)
+        value.text = texts[key]
       }
     }
   }
-  slider2.labelTable = labelTable
+  slider2.labelTable = labelTable // updateLabelUIs()
+  // Highlight the label of the initial value
+  listener.stateChanged(ChangeEvent(slider2.model))
 
   val box = Box.createVerticalBox()
   box.add(Box.createVerticalStrut(5))
-  box.add(makeTitledPanel("Default", makeSlider()))
+  box.add(createTitledPanel("Default", createSlider()))
   box.add(Box.createVerticalStrut(5))
-  box.add(makeTitledPanel("setMajorTickSpacing(10)", slider1))
+  box.add(createTitledPanel("setMajorTickSpacing(10)", slider1))
   box.add(Box.createVerticalStrut(5))
-  box.add(makeTitledPanel("setMajorTickSpacing(0)", slider2))
+  box.add(createTitledPanel("setMajorTickSpacing(0)", slider2))
   box.add(Box.createVerticalGlue())
 
-  EventQueue.invokeLater {
-    slider1.model.value = 40
-    slider1.repaint()
-  }
+  slider1.value = 40
 
   val p = JPanel(BorderLayout(5, 5))
   p.add(box)
@@ -46,7 +47,7 @@ fun createUI(): Component {
   return p
 }
 
-private fun makeSlider(): JSlider {
+private fun createSlider(): JSlider {
   val slider = JSlider(0, 100)
   slider.majorTickSpacing = 10
   slider.paintLabels = true
@@ -55,43 +56,7 @@ private fun makeSlider(): JSlider {
   return slider
 }
 
-private fun updateLabel(
-  list: List<String>,
-  slider: JSlider,
-  i: Int,
-  l: JLabel,
-) {
-  l.text = list[i]
-  if (slider.value == i) {
-    l.foreground = Color.RED
-  }
-}
-
-private fun setCurrentLabelListener(slider: JSlider) {
-  val prev = AtomicInteger(-1)
-  slider.model.addChangeListener { e ->
-    val i = (e.source as? BoundedRangeModel)?.value ?: prev.get()
-    val b = slider.majorTickSpacing == 0 || i % slider.majorTickSpacing == 0
-    if (b && i != prev.get()) {
-      val labelTable = slider.labelTable
-      if (labelTable is Map<*, *>) {
-        resetForeground(labelTable[i], Color.RED)
-        resetForeground(labelTable[prev.get()], Color.BLACK)
-      }
-      slider.repaint()
-      prev.set(i)
-    }
-  }
-}
-
-private fun resetForeground(
-  o: Any?,
-  c: Color,
-) {
-  (o as? Component)?.foreground = c
-}
-
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
@@ -99,6 +64,30 @@ private fun makeTitledPanel(
   p.border = BorderFactory.createTitledBorder(title)
   p.add(c)
   return p
+}
+
+private class SliderLabelChangeListener(
+  private val slider: JSlider,
+) : ChangeListener {
+  private var prevLabel: Component? = null
+  private var prevColor: Color? = null
+
+  override fun stateChanged(e: ChangeEvent) {
+    val value = (e.source as? BoundedRangeModel)?.value ?: return
+    // Only switch the highlight when the knob reaches a value that has a label,
+    // so the last passed label stays highlighted between labels.
+    // This also works with any minimum value and any custom label table.
+    val label = (slider.labelTable as? Map<*, *>)?.get(value) as? Component
+    if (label != null && label != prevLabel) {
+      // Restore the original label color: JSlider#getForeground() cannot be used
+      // because it can be the same as the background color (e.g. WindowsLookAndFeel)
+      prevLabel?.foreground = prevColor
+      prevColor = label.foreground
+      label.foreground = Color.RED
+      slider.repaint()
+      prevLabel = label
+    }
+  }
 }
 
 fun main() {
