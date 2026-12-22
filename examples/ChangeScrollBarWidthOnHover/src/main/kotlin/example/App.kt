@@ -9,11 +9,13 @@ import javax.swing.*
 import javax.swing.Timer
 import javax.swing.plaf.LayerUI
 import javax.swing.plaf.basic.BasicScrollBarUI
+import kotlin.math.sign
 
 private const val MIN_WIDTH = 6
-private val scrollBar = JPanel()
-private val expand = Timer(10) { scrollBar.revalidate() }
-private val collapse = Timer(10) { scrollBar.revalidate() }
+private const val COLLAPSE_DELAY = 500
+private val scrollBarPanel = JPanel()
+private val animator = Timer(10) { scrollBarPanel.revalidate() }
+private var willExpand = false
 
 fun createUI() = JPanel(GridLayout(1, 2)).also {
   it.add(makeScrollBarOnHoverScrollPane())
@@ -24,12 +26,22 @@ fun createUI() = JPanel(GridLayout(1, 2)).also {
 private fun makeScrollBarOnHoverScrollPane(): Component {
   val scroll = JScrollPane(makeList())
   scroll.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
-  scrollBar.layout = HoverLayout()
-  scrollBar.add(scroll.verticalScrollBar)
+  scrollBarPanel.layout = HoverLayout()
+  scrollBarPanel.add(scroll.verticalScrollBar)
   val wrap = JPanel(BorderLayout())
-  wrap.add(scrollBar, BorderLayout.EAST)
+  wrap.add(scrollBarPanel, BorderLayout.EAST)
   wrap.add(scroll)
   return JLayer(wrap, HoverLayer())
+}
+
+private fun startAnimation(
+  expand: Boolean,
+  initialDelay: Int,
+) {
+  willExpand = expand
+  animator.initialDelay = initialDelay
+  // restart() also cancels a pending animation in the opposite direction
+  animator.restart()
 }
 
 private fun makeList(): Component {
@@ -50,7 +62,8 @@ private fun makeTranslucentScrollBar(c: Component) = object : JScrollPane(c) {
       setComponentZOrder(getVerticalScrollBar(), 0)
       setComponentZOrder(getViewport(), 1)
       getVerticalScrollBar().isOpaque = false
-      getVerticalScrollBar().preferredSize = Dimension(6, 0)
+      getVerticalScrollBar().preferredSize =
+        Dimension(TranslucentScrollBarUI.MIN_WIDTH, 0)
     }
     setVerticalScrollBarPolicy(ScrollPaneConstants.VERTICAL_SCROLLBAR_ALWAYS)
     setHorizontalScrollBarPolicy(ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER)
@@ -63,18 +76,12 @@ private class HoverLayout : BorderLayout(0, 0) {
 
   override fun preferredLayoutSize(target: Container): Dimension {
     val ps = super.preferredLayoutSize(target)
-    val barInitWidth = ps.width
-    if (expand.isRunning && scrollBar.width < barInitWidth) {
-      controlsWidth += 1
-      if (controlsWidth >= barInitWidth) {
-        controlsWidth = barInitWidth
-        expand.stop()
-      }
-    } else if (collapse.isRunning && scrollBar.width > MIN_WIDTH) {
-      controlsWidth -= 1
-      if (controlsWidth <= MIN_WIDTH) {
-        controlsWidth = MIN_WIDTH
-        collapse.stop()
+    if (animator.isRunning) {
+      val targetWidth = if (willExpand) ps.width else MIN_WIDTH
+      // move one pixel toward the target width, and stop once it is reached
+      controlsWidth += (targetWidth - controlsWidth).sign
+      if (controlsWidth == targetWidth) {
+        animator.stop()
       }
     }
     ps.width = controlsWidth
@@ -102,9 +109,7 @@ private class HoverLayer : LayerUI<JPanel>() {
     e: MouseEvent,
     l: JLayer<out JPanel>,
   ) {
-    val id = e.id
-    val c = e.component
-    if (c is JScrollBar && id == MouseEvent.MOUSE_DRAGGED) {
+    if (e.id == MouseEvent.MOUSE_DRAGGED && getScrollBar(e.component) != null) {
       isDragging = true
     }
   }
@@ -114,34 +119,42 @@ private class HoverLayer : LayerUI<JPanel>() {
     l: JLayer<out JPanel>,
   ) {
     val c = e.component
-    if (c is JScrollBar) {
-      when (e.id) {
-        MouseEvent.MOUSE_ENTERED -> expandStart(isDragging)
-
-        MouseEvent.MOUSE_EXITED -> collapseStart(isDragging)
-
-        MouseEvent.MOUSE_RELEASED -> c.bounds.contains(e.point).also {
-          isDragging = false
-          collapseStart(!it)
+    // The arrow buttons are also treated as a part of the JScrollBar
+    val bar = getScrollBar(c) ?: return
+    when (e.id) {
+      MouseEvent.MOUSE_ENTERED -> {
+        if (!isDragging) {
+          startAnimation(true, 0)
         }
       }
-      l.view.repaint()
+
+      MouseEvent.MOUSE_EXITED -> {
+        if (!isDragging) {
+          startAnimation(false, COLLAPSE_DELAY)
+        }
+      }
+
+      MouseEvent.MOUSE_RELEASED -> {
+        mouseReleased(bar, SwingUtilities.convertPoint(c, e.point, bar))
+      }
     }
+    l.view.repaint()
   }
 
-  private fun expandStart(dragging: Boolean) {
-    if (!expand.isRunning && !dragging) {
-      expand.initialDelay = 0
-      expand.start()
+  private fun mouseReleased(
+    bar: JScrollBar,
+    pt: Point,
+  ) {
+    // Keep the expanded width while the mouse cursor is still inside the JScrollBar
+    if (isDragging && !bar.contains(pt)) {
+      startAnimation(false, COLLAPSE_DELAY)
     }
+    isDragging = false
   }
 
-  private fun collapseStart(dragging: Boolean) {
-    if (!collapse.isRunning && !dragging) {
-      collapse.initialDelay = 500
-      collapse.start()
-    }
-  }
+  private fun getScrollBar(c: Component) =
+    c as? JScrollBar
+      ?: SwingUtilities.getAncestorOfClass(JScrollBar::class.java, c) as? JScrollBar
 }
 
 private class TranslucentScrollPaneLayout : ScrollPaneLayout() {
@@ -150,15 +163,12 @@ private class TranslucentScrollPaneLayout : ScrollPaneLayout() {
       val availR = SwingUtilities.calculateInnerArea(parent, null)
       viewport?.bounds = availR
       vsb?.also {
-        it.setLocation(availR.x + availR.width - BAR_SIZE, availR.y)
-        it.setSize(BAR_SIZE, availR.height)
+        val barWidth = TranslucentScrollBarUI.MAX_WIDTH
+        it.setLocation(availR.x + availR.width - barWidth, availR.y)
+        it.setSize(barWidth, availR.height)
         vsb.isVisible = true
       }
     }
-  }
-
-  companion object {
-    private const val BAR_SIZE = 12
   }
 }
 
@@ -197,6 +207,7 @@ private class TranslucentScrollBarUI : BasicScrollBarUI() {
       color = ROLLOVER_COLOR
     } else {
       color = DEFAULT_COLOR
+      // Narrow the thumb to the preferred width and align it to the right edge
       val dw = r.width - sb.preferredSize.width
       r.x += dw
       r.width -= dw
@@ -227,10 +238,12 @@ private class ScrollBarOnHoverLayerUI : LayerUI<JScrollPane>() {
   override fun installUI(c: JComponent) {
     super.installUI(c)
     (c as? JLayer<*>)?.layerEventMask = AWTEvent.MOUSE_EVENT_MASK
+    timer.isRepeats = false
   }
 
   override fun uninstallUI(c: JComponent) {
     (c as? JLayer<*>)?.layerEventMask = 0
+    timer.stop()
     super.uninstallUI(c)
   }
 
@@ -241,6 +254,8 @@ private class ScrollBarOnHoverLayerUI : LayerUI<JScrollPane>() {
     val c = e.component as? JScrollBar ?: return
     when (e.id) {
       MouseEvent.MOUSE_ENTERED -> {
+        // Cancel the pending shrink when the mouse cursor re-enters within the delay
+        timer.stop()
         val max = TranslucentScrollBarUI.MAX_WIDTH
         c.preferredSize = Dimension(max, 0)
       }
@@ -254,8 +269,7 @@ private class ScrollBarOnHoverLayerUI : LayerUI<JScrollPane>() {
           l.view.repaint()
         }
         timer.addActionListener(listener)
-        timer.isRepeats = false
-        timer.start()
+        timer.restart()
       }
     }
     l.view.repaint()
