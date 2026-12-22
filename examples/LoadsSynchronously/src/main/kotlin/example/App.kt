@@ -2,16 +2,15 @@ package example
 
 import java.awt.*
 import java.awt.image.BufferedImage
-import java.io.File
-import javax.imageio.ImageIO
 import javax.swing.*
 import javax.swing.text.Element
 import javax.swing.text.html.HTMLEditorKit
 import javax.swing.text.html.ImageView
 import kotlin.math.roundToInt
 
-private const val TXT = "********************"
-private const val SPAN = "<span style='background-color:red'>$TXT</span><br/>\n"
+private const val TEXT = "********************"
+private const val LINE = "<span style='background-color:red'>$TEXT</span><br/>\n"
+private const val THUMBNAIL_SCALE = .02f
 private val label = JLabel("screenshot")
 
 fun createUI(): Component {
@@ -22,46 +21,37 @@ fun createUI(): Component {
 
   val cl = Thread.currentThread().contextClassLoader
   val path = cl.getResource("example/GIANT_TCR1_2013.jpg")
-  val html1 = SPAN.repeat(50)
-  val html2 = SPAN.repeat(3)
-  val tabs = JTabbedPane()
-  val img0 = "<p><img src='$path'></p>"
-  val st0 = html1 + img0 + html2
-  val editor0 = JEditorPane()
-  editor0.editorKit = HTMLEditorKit()
-  editor0.text = st0
-  tabs.addTab("default", JScrollPane(editor0))
-
+  val header = LINE.repeat(50)
+  val footer = LINE.repeat(3)
+  val html = header + "<p><img src='$path'></p>" + footer
+  // The actual size of the GIANT_TCR1_2013.jpg image
   val w = 2048
   val h = 1360
-  val img1 = "<p><img src='$path' width='$w' height='$h'></p>"
-  val st1 = html1 + img1 + html2
-  val editor1 = JEditorPane()
-  editor1.editorKit = HTMLEditorKit()
-  editor1.text = st1
-  tabs.addTab("<img width='%d' ...", JScrollPane(editor1))
+  val sizedImg = "<p><img src='$path' width='$w' height='$h'></p>"
+  val sizedHtml = header + sizedImg + footer
 
   // [JDK-8223384] ImageView incorrectly calculates size when synchronously loaded - Java Bug System
   // https://bugs.openjdk.org/browse/JDK-8223384
-  val editor2 = JEditorPane()
-  editor2.editorKit = ImageLoadSynchronouslyHtmlEditorKit()
-  tabs.addTab("LoadsSynchronously", JScrollPane(editor2))
+  val editors = listOf(
+    createEditorPane(HTMLEditorKit()),
+    createEditorPane(HTMLEditorKit()),
+    createEditorPane(ImageLoadSynchronouslyHtmlEditorKit()),
+  )
+  val texts = listOf(html, sizedHtml, html)
+  editors[0].text = texts[0]
+
+  val tabs = JTabbedPane()
+  tabs.addTab("default", JScrollPane(editors[0]))
+  tabs.addTab("<img width='%d' ...", JScrollPane(editors[1]))
+  tabs.addTab("LoadsSynchronously", JScrollPane(editors[2]))
   tabs.addChangeListener {
-    when (tabs.selectedIndex) {
-      2 -> {
-        editor2.text = st0
-        saveImage(editor2)
-      }
-
-      1 -> {
-        editor1.text = st1
-        saveImage(editor1)
-      }
-
-      else -> {
-        editor0.text = st0
-        saveImage(editor0)
-      }
+    val i = tabs.selectedIndex
+    if (i >= 0) {
+      val editor = editors[i]
+      // Reload the HTML every time so that the images are loaded again
+      editor.text = texts[i]
+      // Take the screenshot after the editor has been laid out with the new text
+      EventQueue.invokeLater { label.icon = createThumbnail(editor) }
     }
   }
 
@@ -72,23 +62,20 @@ fun createUI(): Component {
   }
 }
 
-private fun saveImage(c: JComponent) {
-  EventQueue.invokeLater {
-    val s = .02f
-    val w = (c.width * s).roundToInt()
-    val h = (c.height * s).roundToInt()
-    val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
-    val g2 = image.createGraphics()
-    g2.scale(s.toDouble(), s.toDouble())
-    c.print(g2)
-    g2.dispose()
-    label.icon = runCatching {
-      val tmp = File.createTempFile("jst_tmp", ".jpg")
-      tmp.deleteOnExit()
-      ImageIO.write(image, "jpeg", tmp)
-      ImageIcon(tmp.absolutePath)
-    }.getOrNull()
-  }
+private fun createEditorPane(kit: HTMLEditorKit) = JEditorPane().also {
+  it.editorKit = kit
+}
+
+private fun createThumbnail(c: JComponent): Icon {
+  // Avoid IllegalArgumentException from BufferedImage when the scaled size is 0
+  val w = (c.width * THUMBNAIL_SCALE).roundToInt().coerceAtLeast(1)
+  val h = (c.height * THUMBNAIL_SCALE).roundToInt().coerceAtLeast(1)
+  val image = BufferedImage(w, h, BufferedImage.TYPE_INT_RGB)
+  val g2 = image.createGraphics()
+  g2.scale(THUMBNAIL_SCALE.toDouble(), THUMBNAIL_SCALE.toDouble())
+  c.print(g2)
+  g2.dispose()
+  return ImageIcon(image)
 }
 
 private class ImageLoadSynchronouslyHtmlEditorKit : HTMLEditorKit() {
