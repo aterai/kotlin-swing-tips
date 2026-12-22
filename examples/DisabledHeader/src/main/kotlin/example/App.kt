@@ -66,9 +66,9 @@ fun createUI(): Component {
 private class RowDataModel : SortableTableModel() {
   private var number = 0
 
-  fun addRowData(t: RowData) {
-    val obj = arrayOf<Any>(number, t.name, t.comment)
-    super.addRow(obj)
+  fun addRowData(rowData: RowData) {
+    val row = arrayOf<Any>(number, rowData.name, rowData.comment)
+    super.addRow(row)
     number++
   }
 
@@ -106,9 +106,9 @@ private data class RowData(
 private open class SortableTableModel : DefaultTableModel() {
   fun sortByColumn(
     column: Int,
-    isAscent: Boolean,
+    ascending: Boolean,
   ) {
-    getDataVector().sortWith(ColumnComparator(column, isAscent))
+    getDataVector().sortWith(ColumnComparator(column, ascending))
     fireTableDataChanged()
   }
 }
@@ -128,7 +128,7 @@ private class ColumnComparator(
       // val cp = Comparator.nullsFirst(Comparator.naturalOrder<Comparable<Any>>())
       // val c = Objects.compare(one1[index], two1[index], cp)
       val c = compareValuesBy(one1, two1) { it[index] }
-      return c * if (ascending) 1 else -1
+      return if (ascending) c else -c
     }
     return 0
   }
@@ -143,9 +143,13 @@ private class SortButtonRenderer(
 ) : JButton(),
   TableCellRenderer {
   private var iconSize: Dimension? = null
-  private var pushedColumn = -1
-  private val state = mutableMapOf<Int, Int>()
-  private val dirMap = mutableMapOf<Int, Boolean>()
+  private val disabledColumns = mutableSetOf<Int>()
+  var pressedColumn = -1
+
+  // Only one column is sorted at a time, so keep its model index and order
+  // instead of a Map of all column states.
+  private var sortedColumn = -1
+  private var sortOrder = NONE
 
   override fun updateUI() {
     super.updateUI()
@@ -165,56 +169,52 @@ private class SortButtonRenderer(
     column: Int,
   ): Component {
     text = value?.toString() ?: ""
-    icon = iconSize?.let { EmptyIcon(it) }
     val modelColumn = table.convertColumnIndexToModel(column)
-    if (!isEnabledAt(modelColumn)) {
-      getModel().isEnabled = false
-      return this
-    }
-    getModel().isEnabled = true
-    val iv = state[modelColumn]
-    if (iv == DOWN) {
-      icon = UIManager.getIcon("Table.ascendingSortIcon")
-    } else if (iv == UP) {
-      icon = UIManager.getIcon("Table.descendingSortIcon")
-    }
-    val isPressed = modelColumn == pushedColumn
+    val isEnabled = isEnabledAt(modelColumn)
+    icon = getSortIcon(if (isEnabled) getSortOrder(modelColumn) else NONE)
+    // DefaultButtonModel ignores setPressed(...) and setArmed(...) while disabled,
+    // so the enabled state must be updated first.
+    getModel().isEnabled = isEnabled
+    val isPressed = isEnabled && modelColumn == pressedColumn
     getModel().isPressed = isPressed
     getModel().isArmed = isPressed
     return this
   }
 
-  fun setPressedColumn(col: Int) {
-    pushedColumn = col
+  private fun getSortIcon(order: Int): Icon? = when (order) {
+    ASCENDING -> UIManager.getIcon("Table.ascendingSortIcon")
+    DESCENDING -> UIManager.getIcon("Table.descendingSortIcon")
+    else -> iconSize?.let { EmptyIcon(it) }
   }
 
   fun setEnabledAt(
-    col: Int,
-    b: Boolean,
+    column: Int,
+    enabled: Boolean,
   ) {
-    dirMap[col] = b
+    if (enabled) {
+      disabledColumns.remove(column)
+    } else {
+      disabledColumns.add(column)
+    }
     header.repaint()
   }
 
-  fun isEnabledAt(col: Int) = !dirMap.containsKey(col) || dirMap[col] == true
+  fun isEnabledAt(column: Int) = !disabledColumns.contains(column)
 
-  fun setSelectedColumn(col: Int) {
-    if (col < 0) {
-      state.clear()
-      return
-    }
-    val obj = state[col]
-    val value = if (obj != null && obj == DOWN) UP else DOWN
-    state.clear()
-    state[col] = value
+  fun toggleSortOrder(column: Int) {
+    // Clicking a new column sorts it in ascending order,
+    // clicking the sorted column again toggles its order.
+    val toDescending = column == sortedColumn && sortOrder == ASCENDING
+    sortOrder = if (toDescending) DESCENDING else ASCENDING
+    sortedColumn = column
   }
 
-  fun getState(col: Int) = state[col] ?: NONE
+  fun getSortOrder(column: Int) = if (column == sortedColumn) sortOrder else NONE
 
   companion object {
     const val NONE = 0
-    const val DOWN = 1
-    const val UP = 2
+    const val ASCENDING = 1
+    const val DESCENDING = 2
   }
 }
 
@@ -230,17 +230,21 @@ private class HeaderMouseListener : MouseAdapter() {
     if (viewColumn >= 0 && renderer is SortButtonRenderer) {
       val column = table.convertColumnIndexToModel(viewColumn)
       if (renderer.isEnabledAt(column)) {
-        renderer.setPressedColumn(column)
-        renderer.setSelectedColumn(column)
+        renderer.pressedColumn = column
+        renderer.toggleSortOrder(column)
         header.repaint()
-        val isAscent = SortButtonRenderer.DOWN == renderer.getState(column)
-        (table.model as? SortableTableModel)?.sortByColumn(column, isAscent)
+        val ascending = renderer.getSortOrder(column) == SortButtonRenderer.ASCENDING
+        (table.model as? SortableTableModel)?.sortByColumn(column, ascending)
       }
     }
   }
 
   override fun mouseReleased(e: MouseEvent) {
-    e.component.repaint()
+    val header = e.component as? JTableHeader ?: return
+    // Release the pressed look of the header button,
+    // otherwise the clicked header stays pressed forever.
+    (header.defaultRenderer as? SortButtonRenderer)?.pressedColumn = -1
+    header.repaint()
   }
 }
 

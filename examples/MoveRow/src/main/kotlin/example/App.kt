@@ -79,9 +79,10 @@ private class TablePopupMenu(
     y: Int,
   ) {
     val row = table.rowAtPoint(Point(x, y))
-    if (row > 0 && !table.selectedRows.contains(row)) {
+    if (row >= 0 && !table.isRowSelected(row)) {
       table.setRowSelectionInterval(row, row)
     }
+    // Count the selected rows after the selection has been updated above
     val count = table.selectedRowCount
     createAction.isEnabled = count <= 1
     deleteAction.isEnabled = row >= 0
@@ -130,27 +131,31 @@ private class UpAction(
 ) : AbstractAction(str) {
   override fun actionPerformed(e: ActionEvent) {
     val model = table.model
-    val pos = table.selectedRows
-    if (pos.isEmpty() || model !is RowDataModel) {
+    val selectedRows = table.selectedRows
+    if (selectedRows.isEmpty() || model !is RowDataModel) {
       return
     }
     if (table.isEditing) {
       table.cellEditor.stopCellEditing()
     }
     val isShiftDown = e.modifiers and ActionEvent.SHIFT_MASK != 0
-    // println(isShiftDown)
-    if (isShiftDown) { // Jump to the top
-      model.moveRow(pos[0], pos[pos.size - 1], 0)
-      table.setRowSelectionInterval(0, pos.size - 1)
-    } else {
-      if (pos[0] == 0) {
-        return
-      }
-      model.moveRow(pos[0], pos[pos.size - 1], pos[0] - 1)
-      table.setRowSelectionInterval(pos[0] - 1, pos[pos.size - 1] - 1)
+    moveUp(model, selectedRows, isShiftDown)
+  }
+
+  private fun moveUp(
+    model: RowDataModel,
+    selectedRows: IntArray,
+    jumpToTop: Boolean,
+  ) {
+    val firstRow = selectedRows.first()
+    val lastRow = selectedRows.last()
+    if (firstRow > 0) {
+      val selectionStart = if (jumpToTop) 0 else firstRow - 1
+      val selectionEnd = if (jumpToTop) selectedRows.size - 1 else lastRow - 1
+      model.moveRow(firstRow, lastRow, selectionStart)
+      table.setRowSelectionInterval(selectionStart, selectionEnd)
+      table.scrollRectToVisible(table.getCellRect(selectionStart, 0, true))
     }
-    val r = table.getCellRect(model.rowCount - 1, 0, true)
-    table.scrollRectToVisible(r)
   }
 }
 
@@ -160,26 +165,33 @@ private class DownAction(
 ) : AbstractAction(str) {
   override fun actionPerformed(e: ActionEvent) {
     val model = table.model
-    val pos = table.selectedRows
-    if (pos.isEmpty() || model !is RowDataModel) {
+    val selectedRows = table.selectedRows
+    if (selectedRows.isEmpty() || model !is RowDataModel) {
       return
     }
     if (table.isEditing) {
       table.cellEditor.stopCellEditing()
     }
     val isShiftDown = e.modifiers and ActionEvent.SHIFT_MASK != 0
-    if (isShiftDown) { // Jump to the end
-      model.moveRow(pos[0], pos[pos.size - 1], model.rowCount - pos.size)
-      table.setRowSelectionInterval(model.rowCount - pos.size, model.rowCount - 1)
-    } else {
-      if (pos[pos.size - 1] == model.rowCount - 1) {
-        return
-      }
-      model.moveRow(pos[0], pos[pos.size - 1], pos[0] + 1)
-      table.setRowSelectionInterval(pos[0] + 1, pos[pos.size - 1] + 1)
+    moveDown(model, selectedRows, isShiftDown)
+  }
+
+  private fun moveDown(
+    model: RowDataModel,
+    selectedRows: IntArray,
+    jumpToEnd: Boolean,
+  ) {
+    val firstRow = selectedRows.first()
+    val lastRow = selectedRows.last()
+    val rowCount = model.rowCount
+    if (lastRow < rowCount - 1) {
+      val selectionStart = if (jumpToEnd) rowCount - selectedRows.size else firstRow + 1
+      val selectionEnd = if (jumpToEnd) rowCount - 1 else lastRow + 1
+      model.moveRow(firstRow, lastRow, selectionStart)
+      table.setRowSelectionInterval(selectionStart, selectionEnd)
+      // Scroll to the last selected row, since the rows are moving down.
+      table.scrollRectToVisible(table.getCellRect(selectionEnd, 0, true))
     }
-    val r = table.getCellRect(model.rowCount - 1, 0, true)
-    table.scrollRectToVisible(r)
   }
 }
 
@@ -189,42 +201,45 @@ private class InitAction(
 ) : AbstractAction(str) {
   override fun actionPerformed(e: ActionEvent) {
     val model = table.model
-    val row = table.rowCount
-    if (row <= 0 || model !is RowDataModel) {
+    val rowCount = table.rowCount
+    if (rowCount <= 0 || model !is RowDataModel) {
       return
     }
     if (table.isEditing) {
       table.cellEditor.stopCellEditing()
     }
-    val currentModel = RowDataModel()
+    val newModel = RowDataModel()
     val dv = model.dataVector
-    for (i in 0..<row) {
+    for (i in 0..<rowCount) {
       val v = dv[i] as? List<*> ?: continue
-      currentModel.addRowData(makeRowData(v))
+      newModel.addRowData(makeRowData(v))
     }
     val h = table.tableHeader
     val tcr = h.defaultRenderer
     if (tcr is SortButtonRenderer) {
-      tcr.setPressedColumn(-1)
-      tcr.setSelectedColumn(-1)
+      tcr.pressedColumn = -1
+      tcr.clearSortOrder()
     }
     table.autoCreateColumnsFromModel = false
-    table.model = currentModel
+    table.model = newModel
     table.clearSelection()
+    // JTable#setModel(...) does not repaint the header when the columns are kept,
+    // so the old sort icon would remain.
+    h.repaint()
   }
 
   private fun makeRowData(list: List<*>) = RowData(
-    list[1].toString(),
-    list[2].toString(),
+    list[1]?.toString() ?: "",
+    list[2]?.toString() ?: "",
   )
 }
 
 private class RowDataModel : SortableTableModel() {
   private var number = 0
 
-  fun addRowData(t: RowData) {
-    val obj = arrayOf<Any>(number, t.name, t.comment)
-    super.addRow(obj)
+  fun addRowData(rowData: RowData) {
+    val row = arrayOf<Any>(number, rowData.name, rowData.comment)
+    super.addRow(row)
     number++
   }
 
@@ -262,9 +277,9 @@ private data class RowData(
 private open class SortableTableModel : DefaultTableModel() {
   fun sortByColumn(
     column: Int,
-    isAscent: Boolean,
+    ascending: Boolean,
   ) {
-    getDataVector().sortWith(ColumnComparator(column, isAscent))
+    getDataVector().sortWith(ColumnComparator(column, ascending))
     fireTableDataChanged()
   }
 }
@@ -283,7 +298,7 @@ private class ColumnComparator(
       // val cp = Comparator.nullsFirst(Comparator.naturalOrder<Comparable<Any>>())
       // val c = Objects.compare(one1[index], two1[index], cp)
       val c = compareValuesBy(one1, two1) { it[index] }
-      return c * if (ascending) 1 else -1
+      return if (ascending) c else -c
     }
     return 0
   }
@@ -293,8 +308,12 @@ private class SortButtonRenderer :
   JButton(),
   TableCellRenderer {
   private var iconSize: Dimension? = null
-  private var pushedColumn = -1
-  private val state = mutableMapOf<Int, Int>()
+  var pressedColumn = -1
+
+  // Only one column is sorted at a time, so keep its model index and order
+  // instead of a Map of all column states.
+  private var sortedColumn = -1
+  private var sortOrder = NONE
 
   override fun updateUI() {
     super.updateUI()
@@ -314,41 +333,39 @@ private class SortButtonRenderer :
     column: Int,
   ): Component {
     text = value?.toString() ?: ""
-    icon = iconSize?.let { EmptyIcon(it) }
     val modelColumn = table.convertColumnIndexToModel(column)
-    val iv = state[modelColumn]
-    if (iv == DOWN) {
-      icon = UIManager.getIcon("Table.ascendingSortIcon")
-    } else if (iv == UP) {
-      icon = UIManager.getIcon("Table.descendingSortIcon")
-    }
-    val isPressed = modelColumn == pushedColumn
+    icon = getSortIcon(getSortOrder(modelColumn))
+    val isPressed = modelColumn == pressedColumn
     getModel().isPressed = isPressed
     getModel().isArmed = isPressed
     return this
   }
 
-  fun setPressedColumn(col: Int) {
-    pushedColumn = col
+  private fun getSortIcon(order: Int): Icon? = when (order) {
+    ASCENDING -> UIManager.getIcon("Table.ascendingSortIcon")
+    DESCENDING -> UIManager.getIcon("Table.descendingSortIcon")
+    else -> iconSize?.let { EmptyIcon(it) }
   }
 
-  fun setSelectedColumn(col: Int) {
-    if (col < 0) {
-      state.clear()
-      return
-    }
-    val obj = state[col]
-    val value = if (obj != null && obj == DOWN) UP else DOWN
-    state.clear()
-    state[col] = value
+  fun toggleSortOrder(column: Int) {
+    // Clicking a new column sorts it in ascending order,
+    // clicking the sorted column again toggles its order.
+    val toDescending = column == sortedColumn && sortOrder == ASCENDING
+    sortOrder = if (toDescending) DESCENDING else ASCENDING
+    sortedColumn = column
   }
 
-  fun getState(col: Int) = state[col] ?: NONE
+  fun clearSortOrder() {
+    sortOrder = NONE
+    sortedColumn = -1
+  }
+
+  fun getSortOrder(column: Int) = if (column == sortedColumn) sortOrder else NONE
 
   companion object {
     const val NONE = 0
-    const val DOWN = 1
-    const val UP = 2
+    const val ASCENDING = 1
+    const val DESCENDING = 2
   }
 }
 
@@ -363,16 +380,20 @@ private class HeaderMouseListener : MouseAdapter() {
     val viewColumn = table.columnAtPoint(e.point)
     if (viewColumn >= 0 && renderer is SortButtonRenderer) {
       val column = table.convertColumnIndexToModel(viewColumn)
-      renderer.setPressedColumn(column)
-      renderer.setSelectedColumn(column)
+      renderer.pressedColumn = column
+      renderer.toggleSortOrder(column)
       header.repaint()
-      val isAscent = SortButtonRenderer.DOWN == renderer.getState(column)
-      (table.model as? SortableTableModel)?.sortByColumn(column, isAscent)
+      val ascending = renderer.getSortOrder(column) == SortButtonRenderer.ASCENDING
+      (table.model as? SortableTableModel)?.sortByColumn(column, ascending)
     }
   }
 
   override fun mouseReleased(e: MouseEvent) {
-    e.component.repaint()
+    val header = e.component as? JTableHeader ?: return
+    // Release the pressed look of the header button,
+    // otherwise the clicked header stays pressed forever.
+    (header.defaultRenderer as? SortButtonRenderer)?.pressedColumn = -1
+    header.repaint()
   }
 }
 
