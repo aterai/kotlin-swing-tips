@@ -13,7 +13,12 @@ fun createUI(): Component {
       val start = Utilities.getWordStart(this, pos)
       val end = Utilities.getWordEnd(this, pos)
       val word = getText(start, end - start)
-      if (word.isNotBlank()) "%s(%d-%d)".format(word, start, end) else null
+      // The blank area after the end of the document is mapped to its length
+      if (pos < document.length && word.isNotBlank()) {
+        "%s(%d-%d)".format(word, start, end)
+      } else {
+        null
+      }
     }.onFailure {
       UIManager.getLookAndFeel().provideErrorFeedback(this)
     }.getOrNull()
