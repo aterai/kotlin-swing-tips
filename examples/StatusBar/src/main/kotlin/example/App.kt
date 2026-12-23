@@ -34,24 +34,25 @@ private class BottomRightCornerLabel : JLabel(BottomRightCornerIcon()) {
 }
 
 private class ResizeWindowListener : MouseInputAdapter() {
-  private val rect = Rectangle()
+  private val startSize = Dimension()
   private val startPt = Point()
 
   override fun mousePressed(e: MouseEvent) {
     val p = SwingUtilities.getRoot(e.component)
     if (p is Window) {
-      startPt.location = e.point
-      rect.bounds = p.bounds
+      startPt.location = e.locationOnScreen
+      startSize.size = p.size
     }
   }
 
   override fun mouseDragged(e: MouseEvent) {
     val p = SwingUtilities.getRoot(e.component)
-    if (!rect.isEmpty && p is Window) {
-      val pt = e.point
-      rect.width += pt.x - startPt.x
-      rect.height += pt.y - startPt.y
-      p.bounds = rect
+    if (startSize.width > 0 && startSize.height > 0 && p is Window) {
+      // Use screen coordinates since the size grip itself moves while resizing
+      val pt = e.locationOnScreen
+      val width = maxOf(0, startSize.width + pt.x - startPt.x)
+      val height = maxOf(0, startSize.height + pt.y - startPt.y)
+      p.setSize(width, height)
     }
   }
 }
