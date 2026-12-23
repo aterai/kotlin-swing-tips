@@ -3,8 +3,10 @@ package example
 import java.awt.*
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
+import java.awt.geom.AffineTransform
 import java.util.Objects
 import javax.swing.*
+import javax.swing.event.TableModelEvent
 import javax.swing.table.DefaultTableModel
 import javax.swing.table.TableCellEditor
 import javax.swing.table.TableCellRenderer
@@ -59,18 +61,19 @@ fun createUI(): Component {
     }
   }
   table.model.addTableModelListener { e ->
-    val mr = e.firstRow
-    val mc = e.column
-    val vr = table.convertRowIndexToView(mr)
-    val vc = table.convertColumnIndexToView(mc)
-    val o = table.getValueAt(vr, vc)
-    if (mc == 0 && o is RowHeader) {
-      val vc1 = table.convertColumnIndexToView(1)
-      val r = table.columnModel.getColumn(vc1).cellRenderer
-      val v = table.getValueAt(vr, vc1)
-      val c = r.getTableCellRendererComponent(table, v, true, true, vr, vc1)
-      val h = if (o.isSelected) c.preferredSize.height else defaultHeight
-      table.setRowHeight(vr, h)
+    if (e.type == TableModelEvent.UPDATE && e.column == 0) {
+      val modelRow = e.firstRow
+      val row = table.convertRowIndexToView(modelRow)
+      val header = table.model.getValueAt(modelRow, 0) as? RowHeader
+      val height = if (header?.isSelected == true) {
+        // The columns may have been reordered by the user
+        val column = table.convertColumnIndexToView(1)
+        val renderer = table.getCellRenderer(row, column)
+        table.prepareRenderer(renderer, row, column).preferredSize.height
+      } else {
+        defaultHeight
+      }
+      table.setRowHeight(row, height)
     }
   }
   return JPanel(BorderLayout()).also {
@@ -118,16 +121,18 @@ private data class RowHeader(
     }
 
   override fun hashCode() = Objects.hash(title, isExpandable, isSelected)
+
+  // TableRowSorter compares the values as strings
+  override fun toString() = title
 }
 
 private class RowHeaderPanel : JPanel(BorderLayout()) {
-  val label = JLabel(" ")
+  private val label = JLabel(" ")
   val check = JCheckBox()
 
   init {
     label.border = BorderFactory.createEmptyBorder(2, 4, 2, 0)
     check.isOpaque = false
-    check.font = check.font.deriveFont(8f)
     check.icon = CheckIcon()
     val box = Box.createHorizontalBox().also {
       it.add(label)
@@ -138,10 +143,16 @@ private class RowHeaderPanel : JPanel(BorderLayout()) {
   }
 
   override fun isOpaque() = true
+
+  fun setRowHeader(header: RowHeader) {
+    label.text = header.title
+    check.isVisible = header.isExpandable
+    check.isSelected = header.isSelected
+  }
 }
 
 private class RowHeaderRenderer : TableCellRenderer {
-  private val renderer = RowHeaderPanel()
+  private val panel = RowHeaderPanel()
 
   override fun getTableCellRendererComponent(
     table: JTable,
@@ -152,28 +163,26 @@ private class RowHeaderRenderer : TableCellRenderer {
     column: Int,
   ): Component {
     if (value is RowHeader) {
-      renderer.check.isVisible = value.isExpandable
-      renderer.check.isSelected = value.isSelected
-      renderer.label.text = value.title
+      panel.setRowHeader(value)
     }
-    return renderer
+    return panel
   }
 }
 
 private class RowHeaderEditor :
   AbstractCellEditor(),
   TableCellEditor {
-  private val renderer = RowHeaderPanel()
+  private val panel = RowHeaderPanel()
   private var rowHeader: RowHeader? = null
 
   init {
-    renderer.check.addActionListener {
+    panel.check.addActionListener {
       rowHeader = rowHeader?.let {
-        RowHeader(it.title, it.isExpandable, renderer.check.isSelected)
+        RowHeader(it.title, it.isExpandable, panel.check.isSelected)
       }
       fireEditingStopped()
     }
-    renderer.addMouseListener(object : MouseAdapter() {
+    panel.addMouseListener(object : MouseAdapter() {
       override fun mousePressed(e: MouseEvent) {
         fireEditingStopped()
       }
@@ -188,12 +197,11 @@ private class RowHeaderEditor :
     column: Int,
   ): Component {
     if (value is RowHeader) {
-      renderer.check.isVisible = value.isExpandable
-      renderer.label.text = value.title
-      val b = value.isExpandable && renderer.check.isSelected
-      rowHeader = RowHeader(value.title, value.isExpandable, b)
+      rowHeader = value
+      // The editor is shared by all rows, so reset the check box to the state of this row
+      panel.setRowHeader(value)
     }
-    return renderer
+    return panel
   }
 
   override fun getCellEditorValue() = rowHeader
@@ -211,17 +219,39 @@ private class CheckIcon : Icon {
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
-    g2.font = c.font
     if (c is AbstractButton) {
       val txt = if (c.isSelected) "∧" else "∨"
-      g2.drawString(txt, x, y + 10)
+      g2.translate(x, y)
+      g2.fill(createFlattenedGlyph(g2, c.font, txt))
     }
     g2.dispose()
+  }
+
+  // Scale the tall and narrow glyph to a wide one and center it in the icon
+  private fun createFlattenedGlyph(
+    g2: Graphics2D,
+    font: Font,
+    txt: String,
+  ): Shape {
+    val glyph = font.createGlyphVector(g2.fontRenderContext, txt).outline
+    val r = glyph.bounds2D
+    val at = AffineTransform.getTranslateInstance(
+      (iconWidth - GLYPH_WIDTH) / 2.0,
+      (iconHeight - GLYPH_HEIGHT) / 2.0,
+    )
+    at.scale(GLYPH_WIDTH / r.width, GLYPH_HEIGHT / r.height)
+    at.translate(-r.x, -r.y)
+    return at.createTransformedShape(glyph)
   }
 
   override fun getIconWidth() = 12
 
   override fun getIconHeight() = 12
+
+  companion object {
+    private const val GLYPH_WIDTH = 10.0
+    private const val GLYPH_HEIGHT = 5.0
+  }
 }
 
 fun main() {
