@@ -303,22 +303,62 @@ private class SideLabel(
 }
 
 private class ResizeWindowListener : MouseInputAdapter() {
-  private val rect = Rectangle()
+  private val startRect = Rectangle()
+  private val startPt = Point()
 
   override fun mousePressed(e: MouseEvent) {
     val p = SwingUtilities.getRoot(e.component)
     if (p is Window) {
-      rect.bounds = p.bounds
+      startRect.bounds = p.bounds
+      startPt.location = e.locationOnScreen
+      setDragCursor(p, e.component.cursor, true)
     }
   }
 
   override fun mouseDragged(e: MouseEvent) {
     val c = e.component
     val p = SwingUtilities.getRoot(c)
-    if (!rect.isEmpty && c is SideLabel && p is Window) {
-      val side = c.side
-      p.bounds = side.getBounds(rect, e.point)
+    if (!startRect.isEmpty && c is SideLabel && p is Window) {
+      // Use screen coordinates since the label itself moves while resizing
+      val delta = e.locationOnScreen
+      delta.translate(-startPt.x, -startPt.y)
+      val r = c.side.getBounds(Rectangle(startRect), delta)
+      p.bounds = ensureMinimumSize(r, p.minimumSize)
     }
+  }
+
+  override fun mouseReleased(e: MouseEvent) {
+    val p = SwingUtilities.getRoot(e.component)
+    setDragCursor(p, Cursor.getDefaultCursor(), false)
+  }
+
+  // Cover the frame with the glass pane to keep the same cursor while dragging
+  private fun setDragCursor(
+    root: Component?,
+    cursor: Cursor,
+    visible: Boolean,
+  ) {
+    (root as? RootPaneContainer)?.glassPane?.also {
+      it.cursor = cursor
+      it.isVisible = visible
+    }
+  }
+
+  private fun ensureMinimumSize(
+    r: Rectangle,
+    min: Dimension,
+  ): Rectangle {
+    val width = maxOf(r.width, min.width)
+    val height = maxOf(r.height, min.height)
+    // Keep the opposite edge fixed when dragging the left or top side
+    if (r.x != startRect.x) {
+      r.x += r.width - width
+    }
+    if (r.y != startRect.y) {
+      r.y += r.height - height
+    }
+    r.setSize(width, height)
+    return r
   }
 }
 
