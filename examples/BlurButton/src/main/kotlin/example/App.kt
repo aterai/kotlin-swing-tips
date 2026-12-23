@@ -48,22 +48,20 @@ fun createUI(): Component {
 private class BlurredButton(
   label: String,
 ) : JButton(label) {
-  private var buf: BufferedImage? = null
-
   override fun paintComponent(g: Graphics) {
     if (isEnabled) {
       super.paintComponent(g)
     } else {
+      // Use a new transparent image each time; reusing one without clearing it
+      // would accumulate the translucent pixels of the previous painting
       val w = width
       val h = height
-      val img = buf?.takeIf { it.width == w && it.height == h }
-        ?: BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+      val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
       val g2 = img.createGraphics()
       g2.font = g.font
       super.paintComponent(g2)
       g2.dispose()
-      g.drawImage(CONVOLVE_OP.filter(img, null), 0, 0, this)
-      buf = img
+      g.drawImage(BLUR_OP.filter(img, null), 0, 0, this)
     }
   }
 
@@ -75,29 +73,27 @@ private class BlurredButton(
       .05f, .05f, .05f,
     )
     private val KERNEL = Kernel(3, 3, DATA)
-    private val CONVOLVE_OP = ConvolveOp(KERNEL)
+    private val BLUR_OP = ConvolveOp(KERNEL)
   }
 }
 
 private class BlurButton(
   label: String,
 ) : JButton(label) {
-  private var buf: BufferedImage? = null
-
   override fun paintComponent(g: Graphics) {
     if (isEnabled) {
       super.paintComponent(g)
     } else {
+      // Use a new transparent image each time; reusing one without clearing it
+      // would accumulate the translucent pixels of the previous painting
       val w = width
       val h = height
-      val img = buf?.takeIf { it.width == w && it.height == h }
-        ?: BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+      val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
       val g2 = img.createGraphics()
       g2.font = g.font
       super.paintComponent(g2)
       g2.dispose()
-      g.drawImage(CONVOLVE_OP.filter(img, null), 0, 0, this)
-      buf = img
+      g.drawImage(BLUR_OP.filter(img, null), 0, 0, this)
     }
   }
 
@@ -109,13 +105,11 @@ private class BlurButton(
       .05f, .05f, .05f,
     )
     private val KERNEL = Kernel(3, 3, DATA)
-    private val CONVOLVE_OP = ConvolveOp(KERNEL, ConvolveOp.EDGE_NO_OP, null)
+    private val BLUR_OP = ConvolveOp(KERNEL, ConvolveOp.EDGE_NO_OP, null)
   }
 }
 
 private class BlurLayerUI<V : AbstractButton?> : LayerUI<V>() {
-  private var buf: BufferedImage? = null
-
   override fun paint(
     g: Graphics,
     c: JComponent,
@@ -125,14 +119,13 @@ private class BlurLayerUI<V : AbstractButton?> : LayerUI<V>() {
       if (view.isEnabled) {
         view.paint(g)
       } else {
-        val d = view.size
-        val img = buf?.takeIf { it.width == d.width && it.height == d.height }
-          ?: BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB)
+        val w = view.width
+        val h = view.height
+        val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
         val g2 = img.createGraphics()
         view.paint(g2)
         g2.dispose()
-        g.drawImage(CONVOLVE_OP.filter(img, null), 0, 0, c)
-        buf = img
+        g.drawImage(BLUR_OP.filter(img, null), 0, 0, c)
       }
     }
   }
@@ -145,7 +138,7 @@ private class BlurLayerUI<V : AbstractButton?> : LayerUI<V>() {
       .05f, .05f, .05f,
     )
     private val KERNEL = Kernel(3, 3, DATA)
-    private val CONVOLVE_OP = ConvolveOp(KERNEL, ConvolveOp.EDGE_NO_OP, null)
+    private val BLUR_OP = ConvolveOp(KERNEL, ConvolveOp.EDGE_NO_OP, null)
   }
 }
 
