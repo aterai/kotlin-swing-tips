@@ -46,10 +46,12 @@ fun createUI(): Component {
       log.append("ItemSelectable: ${selectable.javaClass.name}\n")
     }
     log.append("SelectedObjects:")
+    // AbstractButton#getSelectedObjects() returns null if the button is not selected
     selectable
       ?.selectedObjects
       ?.forEach {
         var str = it.toString()
+        // GroupCheckBox returns the buttons themselves instead of their labels
         if (it is AbstractButton) {
           str = it.text
         }
@@ -76,11 +78,11 @@ fun createUI(): Component {
       p2.add(it)
     }
 
-  val model = arrayOf("One", "Tow", "Three")
-  val combo1 = JComboBox(model)
+  val items = arrayOf("One", "Two", "Three")
+  val combo1 = JComboBox(items)
   combo1.addItemListener(listener)
 
-  val combo2 = CheckedComboBox(makeModel())
+  val combo2 = CheckedComboBox(createModel())
   combo2.addItemListener(listener)
 
   val box = Box.createVerticalBox()
@@ -108,10 +110,10 @@ private class GroupCheckBox(
       .toTypedArray()
 }
 
-private fun makeModel(): ComboBoxModel<CheckItem> {
+private fun createModel(): ComboBoxModel<CheckItem> {
   val m = arrayOf(
     CheckItem("One", false),
-    CheckItem("Tow", true),
+    CheckItem("Two", true),
     CheckItem("Three", false),
   )
   return DefaultComboBoxModel(m)
@@ -210,22 +212,11 @@ private open class CheckedComboBox(
     }
   }
 
-  override fun getSelectedObjects() = // : Array<Any> {
+  override fun getSelectedObjects() =
     (0..<itemCount)
-      .toList()
-      .map { model.getElementAt(it) }
+      .map { getItemAt(it) }
       .filter(CheckItem::isSelected)
       .toTypedArray()
-
-//  protected fun getCheckedItemString(
-//    model: ListModel<out CheckItem>,
-//  ) = (0..<itemCount)
-//    .asSequence()
-//    .map { model.getElementAt(it) }
-//    .filter { it.isSelected }
-//    .map { it.toString() }
-//    .sorted()
-//    .joinToString()
 }
 
 fun main() {
