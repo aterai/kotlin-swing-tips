@@ -3,8 +3,10 @@ package example
 import java.awt.*
 import java.awt.font.TextLayout
 import java.awt.geom.AffineTransform
+import java.awt.geom.Arc2D
 import java.awt.geom.GeneralPath
 import java.awt.geom.Path2D
+import java.awt.geom.Point2D
 import javax.swing.*
 import kotlin.math.PI
 import kotlin.math.cos
@@ -12,16 +14,16 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 fun createUI() = JPanel(GridLayout(2, 3)).also {
-  it.add(makeTitledPanel("GeneralPath", StarPanel1()))
-  it.add(makeTitledPanel("Polygon", StarPanel2()))
-  it.add(makeTitledPanel("Font(Outline)", StarPanel3()))
-  it.add(makeTitledPanel("Icon", JLabel(StarIcon0())))
-  it.add(makeTitledPanel("Icon(R=40)", JLabel(StarIcon1())))
-  it.add(makeTitledPanel("Icon(R=20,40)", JLabel(StarIcon2())))
+  it.add(createTitledPanel("GeneralPath", StarPanel1()))
+  it.add(createTitledPanel("Polygon", StarPanel2()))
+  it.add(createTitledPanel("Font(Outline)", StarPanel3()))
+  it.add(createTitledPanel("Icon(Rounded)", JLabel(StarIcon0())))
+  it.add(createTitledPanel("Icon(R=40)", JLabel(StarIcon1())))
+  it.add(createTitledPanel("Icon(R=20,40)", JLabel(StarIcon2())))
   it.preferredSize = Dimension(320, 240)
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
@@ -33,6 +35,7 @@ private fun makeTitledPanel(
 
 private class StarPanel1 : JPanel() {
   override fun paintComponent(g: Graphics) {
+    super.paintComponent(g)
     val w = width
     val h = height
     // %JAVA_HOME%/demo/jfc/Java2D/src/java2d/demos/Lines/Joins.java
@@ -56,6 +59,7 @@ private class StarPanel1 : JPanel() {
 
 private class StarPanel2 : JPanel() {
   override fun paintComponent(g: Graphics) {
+    super.paintComponent(g)
     val w = width
     val h = height
     val p = Polygon()
@@ -79,6 +83,7 @@ private class StarPanel3 : JPanel() {
   private val font = Font(Font.SERIF, Font.PLAIN, FONT_SIZE)
 
   override fun paintComponent(g: Graphics) {
+    super.paintComponent(g)
     val g2 = g.create() as? Graphics2D ?: return
     g2.translate(0, FONT_SIZE)
     val frc = g2.fontRenderContext
@@ -96,21 +101,23 @@ private class StarPanel3 : JPanel() {
 }
 
 private class StarIcon0 : Icon {
-  private val path = GeneralPath()
+  private val path: Path2D
 
   init {
     // https://gihyo.jp/dev/serial/01/javafx/0009?page=2
-    path.moveTo(50.000, 0.0000)
-    path.lineTo(61.803, 38.196)
-    path.lineTo(100.00, 38.196)
-    path.lineTo(69.098, 61.804)
-    path.lineTo(80.902, 100.00)
-    path.lineTo(50.000, 76.394)
-    path.lineTo(19.098, 100.00)
-    path.lineTo(30.902, 61.804)
-    path.lineTo(0.0000, 38.196)
-    path.lineTo(38.197, 38.196)
-    path.closePath()
+    val vertices = listOf(
+      Point2D.Double(50.000, 0.0000),
+      Point2D.Double(61.803, 38.196),
+      Point2D.Double(100.00, 38.196),
+      Point2D.Double(69.098, 61.804),
+      Point2D.Double(80.902, 100.00),
+      Point2D.Double(50.000, 76.394),
+      Point2D.Double(19.098, 100.00),
+      Point2D.Double(30.902, 61.804),
+      Point2D.Double(0.0000, 38.196),
+      Point2D.Double(38.197, 38.196),
+    )
+    path = createRoundedPath(vertices, CORNER_RADIUS)
     // Scale the 100x100 path down to 80x80 at once instead of scaling each coordinate
     path.transform(AffineTransform.getScaleInstance(SCALE, SCALE))
   }
@@ -130,12 +137,35 @@ private class StarIcon0 : Icon {
     g2.dispose()
   }
 
-  override fun getIconWidth() = 80
+  override fun getIconWidth() = SIZE
 
-  override fun getIconHeight() = 80
+  override fun getIconHeight() = SIZE
+
+  private fun createRoundedPath(
+    vertices: List<Point2D>,
+    radius: Double,
+  ): Path2D {
+    val rounded = Path2D.Double()
+    val arc = Arc2D.Double()
+    val size = vertices.size
+    vertices.forEachIndexed { i, vertex ->
+      val prev = vertices[(i + size - 1) % size]
+      val next = vertices[(i + 1) % size]
+      // Replace the corner with an arc tangent to both adjacent edges
+      arc.setArcByTangent(prev, vertex, next, radius)
+      // connect = true: add a straight line from the end of the previous arc
+      rounded.append(arc, true)
+    }
+    rounded.closePath()
+    return rounded
+  }
 
   companion object {
-    private const val SCALE = .8
+    private const val SIZE = 80
+    private const val SCALE = SIZE / 100.0
+
+    // Corner radius in the 100x100 coordinates (4px after scaling)
+    private const val CORNER_RADIUS = 5.0
   }
 }
 
