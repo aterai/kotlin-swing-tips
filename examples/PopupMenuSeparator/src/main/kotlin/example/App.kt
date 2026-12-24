@@ -5,7 +5,7 @@ import javax.swing.*
 
 fun createUI(): Component {
   val tree = JTree()
-  tree.componentPopupMenu = makePopupMenu()
+  tree.componentPopupMenu = createPopupMenu()
   val mb = JMenuBar()
   mb.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(BorderLayout()).also {
@@ -15,9 +15,9 @@ fun createUI(): Component {
   }
 }
 
-private fun makePopupMenu(): JPopupMenu {
+private fun createPopupMenu(): JPopupMenu {
   val popup = JPopupMenu()
-  popup.add("↓ add(new JSeparator()")
+  popup.add("↓ add(new JSeparator())")
   popup.add(JSeparator())
   popup.add("↓ JSeparator(): height = 8")
   popup.add(object : JSeparator() {
@@ -39,7 +39,9 @@ private fun makePopupMenu(): JPopupMenu {
   })
   popup.add("↓ JPopupMenu.Separator(): font size 16f")
   popup.add(object : JPopupMenu.Separator() {
-    override fun getFont() = super.getFont().deriveFont(16f)
+    // Synth-based LookAndFeels such as Nimbus call getFont() from the
+    // super constructor, before this separator has a font or a parent
+    override fun getFont(): Font? = super.getFont()?.deriveFont(16f)
   })
   popup.add("↓ PopupMenuSeparator.contentMargins")
   popup.add(object : JPopupMenu.Separator() {
