@@ -9,45 +9,53 @@ private val margin = SpinnerNumberModel(15, 0, 50, 1)
 
 fun createUI() = JPanel(GridLayout(2, 1)).also {
   val p = JPanel()
-  p.add(makeButton1())
-  p.add(makeButton2())
+  p.add(createDefaultButton())
+  p.add(createCustomButton())
   it.add(p)
-  it.add(makeBox(), BorderLayout.NORTH)
+  it.add(createSpinnerPanel(), BorderLayout.NORTH)
   it.preferredSize = Dimension(320, 240)
 }
 
-private fun makeButton1(): JButton {
-  val op = makeOptionPane()
+private fun createDefaultButton(): JButton {
+  val op = createOptionPane()
   val title = "Default"
   val button = JButton(title)
   button.addActionListener {
     val dialog = op.createDialog(button.rootPane, title)
     dialog.isVisible = true
+    // The dialog is modal, so it is already closed here
+    dialog.dispose()
   }
   return button
 }
 
-private fun makeButton2(): JButton {
-  val op = makeOptionPane()
+private fun createCustomButton(): JButton {
   val button = JButton("separatorPadding")
   button.addActionListener {
-    val d = UIDefaults()
-    val p = padding.number.toInt()
-    d["OptionPane.separatorPadding"] = p
-    val m = margin.number.toInt()
-    d["OptionPane.contentMargins"] = InsetsUIResource(m, m, m, m)
-    op.putClientProperty("Nimbus.Overrides", d)
-    op.putClientProperty("Nimbus.Overrides.InheritDefaults", true)
-    SwingUtilities.updateComponentTreeUI(op)
-    val t1 = "separatorPadding: $p"
-    val t2 = "contentMargins: $m"
-    val dialog = op.createDialog(button.rootPane, "$t1 / $t2")
+    val dialog = createCustomDialog(button.rootPane)
     dialog.isVisible = true
+    // The dialog is modal, so it is already closed here
+    dialog.dispose()
   }
   return button
 }
 
-private fun makeBox(): Component {
+private fun createCustomDialog(parent: Component): JDialog {
+  val op = createOptionPane()
+  val d = UIDefaults()
+  val p = padding.number.toInt()
+  d["OptionPane.separatorPadding"] = p
+  val m = margin.number.toInt()
+  d["OptionPane.contentMargins"] = InsetsUIResource(m, m, m, m)
+  op.putClientProperty("Nimbus.Overrides", d)
+  op.putClientProperty("Nimbus.Overrides.InheritDefaults", true)
+  SwingUtilities.updateComponentTreeUI(op)
+  val t1 = "separatorPadding: $p"
+  val t2 = "contentMargins: $m"
+  return op.createDialog(parent, "$t1 / $t2")
+}
+
+private fun createSpinnerPanel(): Component {
   val c = GridBagConstraints()
   c.gridx = 0
   c.insets = Insets(2, 2, 2, 0)
@@ -64,7 +72,7 @@ private fun makeBox(): Component {
   return p
 }
 
-private fun makeOptionPane(): JOptionPane {
+private fun createOptionPane(): JOptionPane {
   val label = JLabel("message1")
   label.border = BorderFactory.createLineBorder(Color.RED)
   val msg = arrayOf<Component>(
