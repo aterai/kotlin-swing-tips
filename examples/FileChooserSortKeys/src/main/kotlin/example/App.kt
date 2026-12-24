@@ -49,19 +49,20 @@ private fun createFileChooser() = object : JFileChooser() {
         setViewTypeDetails(fc)
         descendants(e.component)
           .filterIsInstance<JTable>()
-          .firstNotNullOf { table ->
-            val col = model.number.toInt()
+          .firstOrNull()
+          ?.also { table ->
+            val column = model.number.toInt()
             val order = combo.getItemAt(combo.selectedIndex)
-            setTableSortKey(table, col, order)
+            setTableSortKey(table, column, order)
           }
       }
 
       override fun ancestorRemoved(e: AncestorEvent) {
-        // not need
+        // not needed
       }
 
       override fun ancestorMoved(e: AncestorEvent) {
-        // not need
+        // not needed
       }
     }
     addAncestorListener(handler)
@@ -71,10 +72,12 @@ private fun createFileChooser() = object : JFileChooser() {
 private fun setTableSortKey(table: JTable, column: Int, order: SortOrder) {
   val sorter = table.rowSorter
   if (sorter != null) {
-    val sortKeys = sorter.sortKeys
+    // An UNSORTED key is treated the same as no key, otherwise it would
+    // prevent the sort column from being changed the next time
+    val unsorted = sorter.sortKeys.all { it.sortOrder == SortOrder.UNSORTED }
     if (column < 0) {
       sorter.sortKeys = listOf<RowSorter.SortKey>()
-    } else if (sortKeys.isEmpty() && column < table.columnCount) {
+    } else if (unsorted && column < table.columnCount) {
       sorter.sortKeys = listOf(RowSorter.SortKey(column, order))
     }
   }
