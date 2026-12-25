@@ -14,7 +14,7 @@ import javax.swing.Timer
 
 fun createUI(): Component {
   val image = makeImageIcon("example/test.png", Dimension(240, 180))
-  val toolBar = makeTranslucientToolBar()
+  val toolBar = createTranslucentToolBar()
   val label = LabelWithToolBox(image, toolBar)
   label.add(toolBar)
   label.border = BorderFactory.createCompoundBorder(
@@ -27,7 +27,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTranslucientToolBar(): JToolBar {
+private fun createTranslucentToolBar(): JToolBar {
   val toolBar = object : JToolBar() {
     private var listener: MouseListener? = null
 
@@ -53,9 +53,9 @@ private fun makeTranslucientToolBar(): JToolBar {
   }
   toolBar.add(Box.createGlue())
   // https://www.deviantart.com/chrfb/art/ecqlipse-2-PNG-59941546
-  toolBar.add(makeToolButton("example/ATTACHMENT_16x16-32.png"))
+  toolBar.add(createToolButton("example/ATTACHMENT_16x16-32.png"))
   toolBar.add(Box.createHorizontalStrut(2))
-  toolBar.add(makeToolButton("example/RECYCLE BIN - EMPTY_16x16-32.png"))
+  toolBar.add(createToolButton("example/RECYCLE BIN - EMPTY_16x16-32.png"))
   return toolBar
 }
 
@@ -64,51 +64,39 @@ private class LabelWithToolBox(
   toolBox: JToolBar,
 ) : JLabel(image) {
   private val delay = 8
-  private val animator = Timer(delay, null)
+  private val animator = Timer(delay) { updateToolBox(toolBox) }
   private var handler: ToolBoxHandler? = null
-  private var isHidden = false
+  private var expanding = false
   private var counter = 0
-  private var yy = 0
+  private var visibleHeight = 0
 
-  init {
-    animator.addActionListener {
-      val height = toolBox.preferredSize.height
-      val h = height.toDouble()
-      if (isHidden) {
-        val a = AnimationUtils.easeInOut(++counter / h)
-        yy = (.5 + a * h).toInt()
-        toolBox.background = Color(0f, 0f, 0f, (.6 * a).toFloat())
-        if (yy >= height) {
-          yy = height
-          animator.stop()
-        }
-      } else {
-        val a = AnimationUtils.easeInOut(--counter / h)
-        yy = (.5 + a * h).toInt()
-        toolBox.background = Color(0f, 0f, 0f, (.6 * a).toFloat())
-        if (yy <= 0) {
-          yy = 0
-          animator.stop()
-        }
-      }
-      toolBox.revalidate()
+  private fun updateToolBox(toolBox: JToolBar) {
+    val height = toolBox.preferredSize.height
+    // Keep the counter within the range, since the animation can be restarted
+    // even when the tool bar is already fully visible or hidden
+    counter = (counter + if (expanding) 1 else -1).coerceIn(0, height)
+    val a = AnimationUtils.easeInOut(counter / height.toDouble())
+    visibleHeight = (.5 + a * height).toInt()
+    toolBox.background = Color(0f, 0f, 0f, (.6 * a).toFloat())
+    if (counter == if (expanding) height else 0) {
+      animator.stop()
     }
+    toolBox.revalidate()
   }
 
   override fun updateUI() {
+    // Remove the previous listeners, since updateUI() is called on every LookAndFeel change
     removeMouseListener(handler)
-    addHierarchyListener(handler)
+    removeHierarchyListener(handler)
     super.updateUI()
     layout = object : OverlayLayout(this) {
       override fun layoutContainer(parent: Container) {
-        if (parent.componentCount == 0) {
-          return
+        // Ignore the insets so that the tool bar also covers the border
+        if (parent.componentCount > 0) {
+          val c = parent.getComponent(0) // = toolBox
+          val y = parent.height - visibleHeight
+          c.setBounds(0, y, parent.width, c.preferredSize.height)
         }
-        val width = parent.width
-        val height = parent.height
-        val x = 0
-        val c = parent.getComponent(0)
-        c.setBounds(x, height - yy, width, c.preferredSize.height)
       }
     }
     handler = ToolBoxHandler()
@@ -120,15 +108,15 @@ private class LabelWithToolBox(
     MouseAdapter(),
     HierarchyListener {
     override fun mouseEntered(e: MouseEvent) {
-      if (!animator.isRunning) {
-        isHidden = true
-        animator.start()
-      }
+      // Also reverses the direction if the tool bar is being hidden
+      expanding = true
+      animator.start()
     }
 
     override fun mouseExited(e: MouseEvent) {
+      // Ignore the exit event when the cursor moves onto a child component
       if (!contains(e.point)) {
-        isHidden = false
+        expanding = false
         animator.start()
       }
     }
@@ -142,20 +130,23 @@ private class LabelWithToolBox(
   }
 }
 
-private fun makeToolButton(name: String): JButton {
+private fun createToolButton(name: String): JButton {
   val icon = makeImageIcon(name, Dimension(16, 16))
   val b = JButton()
   b.border = BorderFactory.createEmptyBorder(1, 1, 1, 1)
-  b.icon = makeRolloverIcon(icon)
+  b.icon = createDimmedIcon(icon)
   b.rolloverIcon = icon
   b.isContentAreaFilled = false
   b.isFocusPainted = false
   b.isFocusable = false
   b.toolTipText = name
+  // A JButton consumes mouse events, so forward the exit event to the parent as well;
+  // otherwise the tool bar stays visible when the cursor leaves directly from a button
+  b.addMouseListener(ParentDispatchMouseListener())
   return b
 }
 
-private fun makeRolloverIcon(srcIcon: ImageIcon): ImageIcon {
+private fun createDimmedIcon(srcIcon: ImageIcon): ImageIcon {
   val w = srcIcon.iconWidth
   val h = srcIcon.iconHeight
   val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
