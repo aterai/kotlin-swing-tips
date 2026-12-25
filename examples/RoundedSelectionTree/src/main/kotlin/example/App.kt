@@ -5,6 +5,7 @@ import java.awt.geom.Area
 import java.awt.geom.Path2D
 import java.awt.geom.PathIterator
 import javax.swing.*
+import javax.swing.event.TreeSelectionListener
 import javax.swing.plaf.nimbus.AbstractRegionPainter
 import javax.swing.tree.DefaultTreeCellRenderer
 
@@ -30,6 +31,8 @@ private fun createScrollPane(view: Component): JScrollPane {
 }
 
 private class RoundedSelectionTree : JTree() {
+  private var selectionHandler: TreeSelectionListener? = null
+
   override fun paintComponent(g: Graphics) {
     val sr = selectionRows
     if (sr != null) {
@@ -56,8 +59,8 @@ private class RoundedSelectionTree : JTree() {
   }
 
   override fun updateUI() {
+    removeTreeSelectionListener(selectionHandler)
     super.updateUI()
-    UIManager.put("Tree.repaintWholeRow", true)
     setCellRenderer(TransparentTreeCellRenderer())
     isOpaque = false
     setRowHeight(20)
@@ -66,13 +69,16 @@ private class RoundedSelectionTree : JTree() {
     d[key] = TransparentTreeCellPainter()
     putClientProperty("Nimbus.Overrides", d)
     putClientProperty("Nimbus.Overrides.InheritDefaults", false)
-    addTreeSelectionListener { repaint() }
+    // Repaint the entire tree because the rounded corners of the adjacent rows,
+    // whose selection state does not change, may also need to be updated.
+    selectionHandler = TreeSelectionListener { repaint() }
+    addTreeSelectionListener(selectionHandler)
   }
 
-  fun splitIntoSingleLoopAreas(rect: Area): List<Area> {
+  fun splitIntoSingleLoopAreas(area: Area): List<Area> {
     val subArea = mutableListOf<Area>()
     val path = Path2D.Double()
-    val pi = rect.getPathIterator(null)
+    val pi = area.getPathIterator(null)
     val coords = DoubleArray(6)
     while (!pi.isDone) {
       val pathSegmentType = pi.currentSegment(coords)
