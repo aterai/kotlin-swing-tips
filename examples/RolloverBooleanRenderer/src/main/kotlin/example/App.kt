@@ -23,8 +23,9 @@ private val table = object : JTable(model) {
   private var highlighter: HighlightListener? = null
 
   override fun updateUI() {
-    addMouseListener(highlighter)
-    addMouseMotionListener(highlighter)
+    // Remove the previous listener, since updateUI() is called on every LookAndFeel change
+    removeMouseListener(highlighter)
+    removeMouseMotionListener(highlighter)
     setDefaultRenderer(Any::class.java, null)
     setDefaultRenderer(Number::class.java, null)
     setDefaultRenderer(Boolean::class.javaObjectType, null)
@@ -71,41 +72,28 @@ private class HighlightListener : MouseAdapter() {
   ) = viewRowIndex == row && viewColumnIndex == column
 
   override fun mouseMoved(e: MouseEvent) {
-    (e.component as? JTable)?.also { table ->
+    (e.component as? JTable)?.also {
       val pt = e.point
-      val prevRow = viewRowIndex
-      val prevCol = viewColumnIndex
-      viewRowIndex = table.rowAtPoint(pt)
-      viewColumnIndex = table.columnAtPoint(pt)
-      if (viewRowIndex < 0 || viewColumnIndex < 0) {
-        viewRowIndex = -1
-        viewColumnIndex = -1
-      }
-      if (viewRowIndex == prevRow && viewColumnIndex == prevCol) {
-        return
-      }
-      table.repaint(getRepaintRect(table, prevRow, prevCol))
+      updateHighlightedCell(it, it.rowAtPoint(pt), it.columnAtPoint(pt))
     }
   }
 
-  private fun getRepaintRect(
-    table: JTable,
-    pr: Int,
-    pc: Int,
-  ) = if (viewRowIndex >= 0 && viewColumnIndex >= 0) {
-    val r = table.getCellRect(viewRowIndex, viewColumnIndex, false)
-    if (pr >= 0 && pc >= 0) r.union(table.getCellRect(pr, pc, false)) else r
-  } else {
-    table.getCellRect(pr, pc, false)
+  override fun mouseExited(e: MouseEvent) {
+    (e.component as? JTable)?.also { updateHighlightedCell(it, -1, -1) }
   }
 
-  override fun mouseExited(e: MouseEvent) {
-    (e.component as? JTable)?.also { table ->
-      if (viewRowIndex >= 0 && viewColumnIndex >= 0) {
-        table.repaint(table.getCellRect(viewRowIndex, viewColumnIndex, false))
-      }
-      viewRowIndex = -1
-      viewColumnIndex = -1
+  private fun updateHighlightedCell(
+    table: JTable,
+    row: Int,
+    column: Int,
+  ) {
+    if (!isHighlightedCell(row, column)) {
+      // JTable#getCellRect(...) returns an empty rectangle if the row or column is -1,
+      // so nothing is repainted for a position outside the cells
+      table.repaint(table.getCellRect(viewRowIndex, viewColumnIndex, false))
+      viewRowIndex = row
+      viewColumnIndex = column
+      table.repaint(table.getCellRect(viewRowIndex, viewColumnIndex, false))
     }
   }
 }
@@ -164,7 +152,6 @@ private class RolloverBooleanRenderer(
   private val check = object : JCheckBox() {
     override fun updateUI() {
       super.updateUI()
-      // horizontalAlignment = CENTER
       isBorderPainted = true
       isRolloverEnabled = true
       isOpaque = true
@@ -186,10 +173,7 @@ private class RolloverBooleanRenderer(
       oldValue: Any?,
       newValue: Any?,
     ) {
-      // if (propertyName == "border" ||
-      //     ((propertyName == "font" || propertyName == "foreground") && oldValue != newValue)) {
-      //   super.firePropertyChange(propertyName, oldValue, newValue)
-      // }
+      // Overridden for performance reasons.
     }
 
     override fun firePropertyChange(
@@ -232,6 +216,11 @@ private class RolloverBooleanRenderer(
     // <---- Overridden for performance reasons.
   }
 
+  init {
+    // The JCheckBox constructor resets the alignment set in updateUI() to LEADING
+    check.horizontalAlignment = SwingConstants.CENTER
+  }
+
   override fun getTableCellRendererComponent(
     table: JTable,
     value: Any?,
@@ -240,7 +229,6 @@ private class RolloverBooleanRenderer(
     row: Int,
     column: Int,
   ): Component {
-    check.horizontalAlignment = SwingConstants.CENTER
     check.model.isRollover = highlighter.isHighlightedCell(row, column)
     if (isSelected) {
       check.foreground = table.selectionForeground
@@ -248,7 +236,6 @@ private class RolloverBooleanRenderer(
     } else {
       check.foreground = table.foreground
       check.background = table.background
-      // check.background = if (row % 2 == 0) table.background else Color.WHITE // Nimbus
     }
     check.setSelected(value == true)
     return check
