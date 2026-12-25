@@ -10,19 +10,19 @@ import javax.swing.*
 import javax.swing.border.EmptyBorder
 
 fun createUI(): Component {
-  val field1 = makeTextField("Animated Border 1")
+  val field1 = createTextField("Animated Border 1")
   field1.border = AnimatedBorder(field1)
 
-  val field2 = makeTextField("Animated Border 2")
+  val field2 = createTextField("Animated Border 2")
   field2.border = AnimatedBorder(field2)
 
-  val field3 = makeTextField("Animated Border 3")
+  val field3 = createTextField("Animated Border 3")
   field3.isEnabled = false
   field3.border = AnimatedBorder(field3)
 
   val box = Box.createVerticalBox().also {
     it.border = BorderFactory.createEmptyBorder(20, 20, 20, 20)
-    it.add(makeTextField("Default Border"))
+    it.add(createTextField("Default Border"))
     it.add(Box.createVerticalStrut(30))
     it.add(field1)
     it.add(Box.createVerticalStrut(10))
@@ -37,66 +37,43 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTextField(text: String) = JTextField(text, 32).also {
+private fun createTextField(text: String) = JTextField(text, 32).also {
   it.isOpaque = false
 }
 
 private class AnimatedBorder(
   c: JComponent,
 ) : EmptyBorder(BORDER, BORDER, BORDER + BOTTOM_SPACE, BORDER) {
-  private val animator = Timer(10, null)
+  private val animator = Timer(10) { updateProgress(c) }
   private val stroke = BasicStroke(BORDER.toFloat())
   private val bottomStroke = BasicStroke(BORDER / 2f)
-  private var startTime = -1L
-  private val pos = Point2D.Double()
-  private val points = mutableListOf<Point2D>()
-  private val borderPath = Path2D.Double()
+  private var startTime = 0L
+  private var progress = 0.0
 
   init {
-    animator.addActionListener { e ->
-      if (startTime < 0) {
-        startTime = System.currentTimeMillis()
-      }
-      val playTime = System.currentTimeMillis() - startTime
-      val progress = playTime / PLAY_TIME
-      val stop = progress > 1.0 || points.isEmpty()
-      if (stop) {
-        startTime = -1L
-        (e.source as? Timer)?.stop()
-      } else {
-        pos.setLocation(points[0])
-        borderPath.reset()
-        borderPath.moveTo(pos.x, pos.y)
-        val idx = (points.size * progress).toInt().coerceIn(0, points.size - 1)
-        for (i in 0..idx) {
-          pos.setLocation(points[i])
-          borderPath.lineTo(pos.x, pos.y)
-          borderPath.moveTo(pos.x, pos.y)
-        }
-        borderPath.closePath()
-      }
-      c.repaint()
-    }
     c.addFocusListener(object : FocusListener {
       override fun focusGained(e: FocusEvent) {
-        val r = c.bounds
-        r.height -= BOTTOM_SPACE + 1
-        val p = Path2D.Double()
-        p.moveTo(r.getWidth(), r.getHeight())
-        p.lineTo(r.getWidth(), 0.0)
-        p.lineTo(0.0, 0.0)
-        p.lineTo(0.0, r.getHeight())
-        p.closePath()
-        makePointList(p, points)
-        animator.start()
+        startTime = System.currentTimeMillis()
+        progress = 0.0
+        animator.restart()
       }
 
       override fun focusLost(e: FocusEvent) {
-        points.clear()
-        borderPath.reset()
+        animator.stop()
+        progress = 0.0
         c.repaint()
       }
     })
+  }
+
+  private fun updateProgress(c: Component) {
+    val playTime = System.currentTimeMillis() - startTime
+    // Clamp to 1.0 so that the last frame always draws the whole path
+    progress = (playTime / PLAY_TIME).coerceAtMost(1.0)
+    if (playTime >= PLAY_TIME) {
+      animator.stop()
+    }
+    c.repaint()
   }
 
   override fun paintBorder(
@@ -113,53 +90,52 @@ private class AnimatedBorder(
     g2.translate(x, y)
     g2.stroke = bottomStroke
     g2.drawLine(0, h - BOTTOM_SPACE, w - 1, h - BOTTOM_SPACE)
-    g2.stroke = stroke
-    g2.draw(borderPath)
+    if (progress > 0.0) {
+      // Create the path from the current size to follow the component resizing
+      g2.stroke = stroke
+      g2.draw(createBorderPath(w.toDouble(), h - BOTTOM_SPACE - 1.0, progress))
+    }
     g2.dispose()
   }
 
-  private fun makePointList(
-    shape: Shape,
-    points: MutableList<Point2D>,
-  ) {
-    points.clear()
-    val pi = shape.getPathIterator(null, 0.01)
-    val prev = Point2D.Double()
-    val threshold = 2.0
-    while (!pi.isDone) {
-      val ary = DoubleArray(6)
-      val segment = pi.currentSegment(ary)
-      val pt = Point2D.Double(ary[0], ary[1])
-      if (segment == PathIterator.SEG_MOVETO) {
-        points.add(pt)
-        prev.setLocation(pt)
-      } else if (segment == PathIterator.SEG_LINETO) {
-        val distance = prev.distance(pt)
-        if (distance > threshold) {
-          ticking(points, prev, pt)
-        } else {
-          points.add(pt)
-        }
-        prev.setLocation(pt)
-      }
-      pi.next()
-    }
+  private fun createBorderPath(
+    w: Double,
+    h: Double,
+    progress: Double,
+  ): Path2D {
+    val edges = Path2D.Double()
+    edges.moveTo(w, h)
+    edges.lineTo(w, 0.0)
+    edges.lineTo(0.0, 0.0)
+    edges.lineTo(0.0, h)
+    val points = createPointList(edges)
+    val lastIndex = (points.lastIndex * progress).toInt()
+    val path = Path2D.Double()
+    path.moveTo(w, h)
+    points.take(lastIndex + 1).forEach { path.lineTo(it.x, it.y) }
+    return path
   }
 
-  private fun ticking(
-    points: MutableList<Point2D>,
-    prev: Point2D,
-    pt: Point2D,
-    delta: Double = 0.02,
-  ) {
-    var fraction = delta
-    val distance = prev.distance(pt)
-    var p = interpolate(prev, pt, fraction)
-    while (distance > prev.distance(p)) {
-      points.add(p)
-      fraction += delta
-      p = interpolate(prev, pt, fraction)
+  private fun createPointList(shape: Shape): List<Point2D> {
+    val points = mutableListOf<Point2D>()
+    val pi = shape.getPathIterator(null, 0.01)
+    val prev = Point2D.Double()
+    val coords = DoubleArray(6)
+    while (!pi.isDone) {
+      val segmentType = pi.currentSegment(coords)
+      val current = Point2D.Double(coords[0], coords[1])
+      if (segmentType == PathIterator.SEG_MOVETO) {
+        points.add(current)
+      } else if (segmentType == PathIterator.SEG_LINETO) {
+        // Each edge has the same number of points, including its end point
+        for (i in 1..DIVISIONS) {
+          points.add(interpolate(prev, current, i / DIVISIONS.toDouble()))
+        }
+      }
+      prev.setLocation(current)
+      pi.next()
     }
+    return points
   }
 
   private fun interpolate(
@@ -178,6 +154,7 @@ private class AnimatedBorder(
     private const val PLAY_TIME = 300.0
     private const val BOTTOM_SPACE = 20
     private const val BORDER = 4
+    private const val DIVISIONS = 50
   }
 }
 
