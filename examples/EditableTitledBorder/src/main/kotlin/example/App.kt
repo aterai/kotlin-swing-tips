@@ -22,7 +22,9 @@ private val HELP = """
 fun createUI(): Component {
   val l1 = object : JScrollPane(JTree()) {
     override fun updateUI() {
-      val title = (border as? TitledBorder)?.title ?: "JTree 111111111111111"
+      val oldBorder = border as? EditableTitledBorder
+      val title = oldBorder?.title ?: "JTree 111111111111111"
+      oldBorder?.uninstall()
       border = null
       super.updateUI()
       border = EditableTitledBorder(title, this)
@@ -31,7 +33,9 @@ fun createUI(): Component {
 
   val l2 = object : JScrollPane(JTextArea(HELP)) {
     override fun updateUI() {
-      val title = (border as? TitledBorder)?.title ?: "JTextArea"
+      val oldBorder = border as? EditableTitledBorder
+      val title = oldBorder?.title ?: "JTextArea"
+      oldBorder?.uninstall()
       border = null
       super.updateUI()
       border = EditableTitledBorder(
@@ -58,24 +62,16 @@ private class EditableTitledBorder(
   justification: Int,
   pos: Int,
   font: Font?,
-  var comp: Component,
+  private val comp: Component,
 ) : TitledBorder(border, title, justification, pos, font) {
   private val editor = JTextField()
   private val renderer = JLabel()
-  private val rect = Rectangle()
-  private val startEditing = object : AbstractAction() {
-    override fun actionPerformed(e: ActionEvent) {
-      (comp as? JComponent)?.rootPane?.glassPane = glassPane
-      glassPane.removeAll()
-      glassPane.add(editor)
-      glassPane.isVisible = true
-      val p = SwingUtilities.convertPoint(comp, rect.location, glassPane)
-      rect.location = p
-      rect.grow(2, 2)
-      editor.bounds = rect
-      editor.text = getTitle()
-      editor.selectAll()
-      editor.requestFocusInWindow()
+  private val titleClickHandler = object : MouseAdapter() {
+    override fun mouseClicked(e: MouseEvent) {
+      val isDoubleClick = e.clickCount >= 2
+      if (isDoubleClick && getTitleBounds(e.component).contains(e.point)) {
+        startEditing()
+      }
     }
   }
   private val cancelEditing = object : AbstractAction() {
@@ -92,6 +88,8 @@ private class EditableTitledBorder(
       glassPane.isVisible = false
     }
   }
+
+  // JLabel is used because the JComponent constructor does not call updateUI()
   private val glassPane: Container = object : JLabel() {
     private var listener: MouseListener? = null
     private var resizeHandler: ComponentAdapter? = null
@@ -129,19 +127,8 @@ private class EditableTitledBorder(
   }
 
   init {
-    comp.addMouseListener(object : MouseAdapter() {
-      override fun mouseClicked(e: MouseEvent) {
-        val isDoubleClick = e.clickCount >= 2
-        if (isDoubleClick) {
-          val src = e.component
-          rect.bounds = getTitleBounds(src)
-          if (rect.contains(e.point)) {
-            val id = ActionEvent.ACTION_PERFORMED
-            startEditing.actionPerformed(ActionEvent(src, id, ""))
-          }
-        }
-      }
-    })
+    comp.addMouseListener(titleClickHandler)
+    glassPane.add(editor)
     val im = editor.getInputMap(JComponent.WHEN_FOCUSED)
     im.put(KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0), "rename-title")
     im.put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "cancel-editing")
@@ -163,17 +150,40 @@ private class EditableTitledBorder(
     c: Component,
   ) : this(border, title, justification, pos, null, c)
 
+  // Call this before replacing the border so that the component does not keep the old listener
+  fun uninstall() {
+    comp.removeMouseListener(titleClickHandler)
+    glassPane.isVisible = false
+  }
+
+  private fun startEditing() {
+    SwingUtilities.getRootPane(comp)?.also { showEditor(it) }
+  }
+
+  private fun showEditor(rootPane: JRootPane) {
+    rootPane.glassPane = glassPane
+    rootPane.validate()
+    val r = SwingUtilities.convertRectangle(comp, getTitleBounds(comp), glassPane)
+    r.grow(2, 2)
+    editor.bounds = r
+    editor.text = getTitle()
+    // A newly installed glass pane is resized by the validate() call above, and its
+    // componentResized event hides it, so show the editor after that event is dispatched
+    EventQueue.invokeLater {
+      glassPane.isVisible = true
+      editor.selectAll()
+      editor.requestFocusInWindow()
+    }
+  }
+
   override fun isBorderOpaque() = true
 
-  // private fun getLabel2(c: Component): JLabel {
-  //   renderer.text = getTitle()
-  //   renderer.font = getFont(c)
-  //   renderer.componentOrientation = c.componentOrientation
-  //   renderer.isEnabled = c.isEnabled
-  //   return renderer
-  // }
+  private fun resolvePosition(): Int {
+    val position = getTitlePosition()
+    return if (position == DEFAULT_POSITION) TOP else position
+  }
 
-  private fun getJustification2(c: Component): Int {
+  private fun resolveJustification(c: Component): Int {
     val leftToRight = c.componentOrientation.isLeftToRight
     return when (val justification = getTitleJustification()) {
       DEFAULT_JUSTIFICATION -> if (leftToRight) LEFT else RIGHT
@@ -184,7 +194,6 @@ private class EditableTitledBorder(
   }
 
   private fun getTitleBounds(c: Component): Rectangle {
-    // if (getTitle()?.isNotEmpty() == true) {
     val border = getBorder()
     val edge = if (border is TitledBorder) 0 else EDGE_SPACING
     val i = getBorderInsets(border, c)
@@ -205,43 +214,43 @@ private class EditableTitledBorder(
     c: Component,
     edge: Int,
     insets: Insets,
-    lblR: Rectangle,
+    labelRect: Rectangle,
   ) {
-    when (getTitlePosition()) {
+    when (resolvePosition()) {
       ABOVE_TOP -> {
         insets.left = 0
         insets.right = 0
       }
 
       TOP -> {
-        insets.top = edge + insets.top / 2 - lblR.height / 2
+        insets.top = edge + insets.top / 2 - labelRect.height / 2
         if (insets.top >= edge) {
-          lblR.y += insets.top
+          labelRect.y += insets.top
         }
       }
 
       BELOW_TOP -> {
         val v = insets.top + edge
-        lblR.y += v
+        labelRect.y += v
       }
 
       ABOVE_BOTTOM -> {
         val v = insets.bottom + edge
-        lblR.y += c.height - lblR.height - v
+        labelRect.y += c.height - labelRect.height - v
       }
 
       BOTTOM -> {
-        lblR.y += c.height - lblR.height
-        insets.bottom = edge + (insets.bottom - lblR.height) / 2
+        labelRect.y += c.height - labelRect.height
+        insets.bottom = edge + (insets.bottom - labelRect.height) / 2
         if (insets.bottom >= edge) {
-          lblR.y -= insets.bottom
+          labelRect.y -= insets.bottom
         }
       }
 
       BELOW_BOTTOM -> {
         insets.left = 0
         insets.right = 0
-        lblR.y += c.height - lblR.height
+        labelRect.y += c.height - labelRect.height
       }
     }
     insets.left += edge + TEXT_INSET_H
@@ -252,15 +261,15 @@ private class EditableTitledBorder(
     c: Component,
     size: Dimension,
     insets: Insets,
-    lblR: Rectangle,
+    labelRect: Rectangle,
   ) {
-    if (lblR.width > size.width) {
-      lblR.width = size.width
+    if (labelRect.width > size.width) {
+      labelRect.width = size.width
     }
-    when (getJustification2(c)) {
-      LEFT -> lblR.x += insets.left
-      RIGHT -> lblR.x += c.width - insets.right - lblR.width
-      CENTER -> lblR.x += (c.width - lblR.width) / 2
+    when (resolveJustification(c)) {
+      LEFT -> labelRect.x += insets.left
+      RIGHT -> labelRect.x += c.width - insets.right - labelRect.width
+      CENTER -> labelRect.x += (c.width - labelRect.width) / 2
     }
   }
 

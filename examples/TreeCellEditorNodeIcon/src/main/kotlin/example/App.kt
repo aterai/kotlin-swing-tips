@@ -2,6 +2,7 @@ package example
 
 import java.awt.*
 import javax.swing.*
+import javax.swing.event.TreeSelectionListener
 import javax.swing.tree.DefaultTreeCellEditor
 import javax.swing.tree.DefaultTreeCellRenderer
 
@@ -10,6 +11,7 @@ fun createUI(): Component {
 
   val tree1 = object : JTree() {
     override fun updateUI() {
+      resetCellEditor(this)
       setCellRenderer(null)
       super.updateUI()
       val renderer = DefaultTreeCellRenderer()
@@ -27,12 +29,13 @@ fun createUI(): Component {
             (it as? JLabel)?.icon = icon
           }
       }
+      isEditable = true
     }
   }
-  tree1.isEditable = true
 
   val tree2 = object : JTree() {
     override fun updateUI() {
+      resetCellEditor(this)
       setCellRenderer(null)
       super.updateUI()
       val r = DefaultTreeCellRenderer()
@@ -40,14 +43,14 @@ fun createUI(): Component {
       r.closedIcon = icon
       r.leafIcon = icon
       setCellRenderer(r)
+      isEditable = true
     }
   }
-  tree2.isEditable = true
 
   val tree3 = object : JTree() {
     override fun updateUI() {
+      resetCellEditor(this)
       setCellRenderer(null)
-      setCellEditor(null)
       super.updateUI()
       val r2 = DefaultTreeCellRenderer()
       r2.openIcon = icon
@@ -59,9 +62,9 @@ fun createUI(): Component {
       r3.leafIcon = ColorIcon(Color.ORANGE)
       setCellRenderer(r2)
       setCellEditor(DefaultTreeCellEditor(this, r3))
+      isEditable = true
     }
   }
-  tree3.isEditable = true
 
   return JPanel(GridLayout(1, 3)).also {
     it.add(JScrollPane(tree1))
@@ -69,6 +72,17 @@ fun createUI(): Component {
     it.add(JScrollPane(tree3))
     it.preferredSize = Dimension(320, 240)
   }
+}
+
+// DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree.
+// While the JTree is editable, BasicTreeUI also creates a default editor every time
+// the renderer is replaced, so keep it non-editable until updateUI() is finished.
+private fun resetCellEditor(tree: JTree) {
+  (tree.cellEditor as? TreeSelectionListener)?.also {
+    tree.removeTreeSelectionListener(it)
+  }
+  tree.isEditable = false
+  tree.cellEditor = null
 }
 
 private class ColorIcon(

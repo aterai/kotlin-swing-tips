@@ -3,6 +3,7 @@ package example
 import java.awt.*
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
+import java.awt.datatransfer.UnsupportedFlavorException
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.*
@@ -16,13 +17,13 @@ fun createUI(): Component {
   p.border = BorderFactory.createTitledBorder("Draggable Hyperlink")
   p.add(JLabel("D&D->Browser:"))
 
-  val label = object : JButton("https://ateraimemo.com/") {
+  val button = object : JButton("https://ateraimemo.com/") {
     override fun updateUI() {
       super.updateUI()
       setUI(LinkViewButtonUI.createUI(this, text))
     }
   }
-  p.add(label)
+  p.add(button)
 
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
@@ -35,6 +36,25 @@ private class LinkViewButtonUI : BasicButtonUI() {
   private val viewRect = Rectangle()
   private val iconRect = Rectangle()
   private val textRect = Rectangle()
+  private val dragHandler = object : MouseAdapter() {
+    override fun mousePressed(e: MouseEvent) {
+      (e.component as? JButton)?.also {
+        it.transferHandler.exportAsDrag(it, e, TransferHandler.COPY)
+      }
+    }
+  }
+
+  // Install and uninstall the drag handler together with the UI
+  // so that it does not pile up on every LookAndFeel change
+  override fun installListeners(b: AbstractButton) {
+    b.addMouseListener(dragHandler)
+    super.installListeners(b)
+  }
+
+  override fun uninstallListeners(b: AbstractButton) {
+    super.uninstallListeners(b)
+    b.removeMouseListener(dragHandler)
+  }
 
   override fun paint(
     g: Graphics,
@@ -96,21 +116,19 @@ private class LinkViewButtonUI : BasicButtonUI() {
         ) = flavors.isNotEmpty() && flavors[0].equals(URI_FLAVOR)
 
         override fun createTransferable(c: JComponent) = object : Transferable {
-          override fun getTransferData(flavor: DataFlavor) = href
+          @Throws(UnsupportedFlavorException::class)
+          override fun getTransferData(flavor: DataFlavor): Any {
+            if (!isDataFlavorSupported(flavor)) {
+              throw UnsupportedFlavorException(flavor)
+            }
+            return href
+          }
 
           override fun getTransferDataFlavors() = arrayOf(URI_FLAVOR)
 
           override fun isDataFlavorSupported(df: DataFlavor) = df == URI_FLAVOR
         }
       }
-      val ml = object : MouseAdapter() {
-        override fun mousePressed(e: MouseEvent) {
-          (e.component as? JButton)?.also {
-            it.transferHandler.exportAsDrag(it, e, TransferHandler.COPY)
-          }
-        }
-      }
-      b.addMouseListener(ml)
       return LinkViewButtonUI()
     }
   }

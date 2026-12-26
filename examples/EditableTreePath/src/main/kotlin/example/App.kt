@@ -5,6 +5,7 @@ import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import java.util.EventObject
 import javax.swing.*
+import javax.swing.event.TreeSelectionListener
 import javax.swing.tree.DefaultMutableTreeNode
 import javax.swing.tree.DefaultTreeCellEditor
 import javax.swing.tree.DefaultTreeCellRenderer
@@ -22,10 +23,12 @@ fun createUI(): Component {
 
   val tree = object : JTree() {
     override fun updateUI() {
-      setCellEditor(null)
+      removeEditorSelectionListener(this)
       super.updateUI()
-      isEditable = true
+      // Set the editor first, otherwise isEditable = true creates a default editor
+      // whose TreeSelectionListener remains in this JTree
       setCellEditor(createTreeCellEditor(this))
+      isEditable = true
     }
 
     override fun isPathEditable(path: TreePath): Boolean {
@@ -81,6 +84,13 @@ fun createUI(): Component {
   return JPanel(BorderLayout()).also {
     it.add(splitPane)
     it.preferredSize = Dimension(320, 240)
+  }
+}
+
+// DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree
+private fun removeEditorSelectionListener(tree: JTree) {
+  (tree.cellEditor as? TreeSelectionListener)?.also {
+    tree.removeTreeSelectionListener(it)
   }
 }
 

@@ -10,9 +10,14 @@ import kotlin.math.roundToInt
 
 fun createUI(): Component {
   val chooser = object : JFileChooser() {
+    private var preview: ImagePreview? = null
+
     override fun updateUI() {
+      // Remove the previous listener so that it does not pile up on every LookAndFeel change
+      removePropertyChangeListener(preview)
       super.updateUI()
-      accessory = ImagePreview(this)
+      preview = ImagePreview(this)
+      accessory = preview
     }
   }
   val button = JButton("Open JFileChooser")
@@ -33,7 +38,8 @@ private class ImagePreview(
   fc: JFileChooser,
 ) : JComponent(),
   PropertyChangeListener {
-  private var thumbnail: ImageIcon? = null
+  // Keep showing the preview of the selected file after the LookAndFeel is changed
+  private var thumbnail = createThumbnail(fc.selectedFile)
 
   init {
     fc.addPropertyChangeListener(this)
@@ -43,38 +49,34 @@ private class ImagePreview(
 
   override fun propertyChange(e: PropertyChangeEvent) {
     when (e.propertyName) {
-      JFileChooser.DIRECTORY_CHANGED_PROPERTY -> {
-        thumbnail = getImageThumbnail(null)
-        repaint()
-      }
-
-      JFileChooser.SELECTED_FILE_CHANGED_PROPERTY -> {
-        thumbnail = getImageThumbnail(e.newValue as? File)
-        repaint()
-      }
+      JFileChooser.DIRECTORY_CHANGED_PROPERTY -> updateThumbnail(null)
+      JFileChooser.SELECTED_FILE_CHANGED_PROPERTY -> updateThumbnail(e.newValue as? File)
     }
+  }
+
+  private fun updateThumbnail(file: File?) {
+    thumbnail = createThumbnail(file)
+    repaint()
   }
 
   override fun paintComponent(g: Graphics) {
     super.paintComponent(g)
     thumbnail?.also {
-      val x = PREVIEW_MARGIN.coerceAtLeast(width / 2 - it.iconWidth / 2)
-      val y = 0.coerceAtLeast(height / 2 - it.iconHeight / 2)
+      val x = PREVIEW_MARGIN.coerceAtLeast((width - it.iconWidth) / 2)
+      val y = 0.coerceAtLeast((height - it.iconHeight) / 2)
       it.paintIcon(this, g, x, y)
     }
   }
 
-  private fun getImageThumbnail(file: File?) = file
+  private fun createThumbnail(file: File?) = file
     ?.let { ImageIcon(it.path) }
-    ?.let {
-      val w = it.iconWidth
-      val scale = PREVIEW_WIDTH / w.toFloat()
-      if (w > PREVIEW_WIDTH) getScaledImageIcon(it, scale) else it
-    }
+    ?.let { if (it.iconWidth > PREVIEW_WIDTH) createScaledIcon(it) else it }
 
-  private fun getScaledImageIcon(icon: ImageIcon, scale: Float): ImageIcon {
-    val newW = (icon.iconWidth * scale).roundToInt()
-    val newH = (icon.iconHeight * scale).roundToInt()
+  private fun createScaledIcon(icon: ImageIcon): ImageIcon {
+    val scale = PREVIEW_WIDTH / icon.iconWidth.toFloat()
+    val newW = PREVIEW_WIDTH
+    // The height of a very wide image may be rounded to 0
+    val newH = (icon.iconHeight * scale).roundToInt().coerceAtLeast(1)
     val img = BufferedImage(newW, newH, BufferedImage.TYPE_INT_ARGB)
     val g2 = img.createGraphics()
     g2.setRenderingHint(
