@@ -6,6 +6,7 @@ import java.io.IOException
 import java.io.OutputStream
 import java.lang.invoke.MethodHandles
 import java.nio.charset.StandardCharsets
+import java.nio.file.FileAlreadyExistsException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -51,12 +52,9 @@ private fun createZipPanel(): Component {
 
   val zipButton = JButton("zip")
   zipButton.addActionListener {
-    val text = field.getText()
-    val path = Paths.get(text)
-    if (text.isNotEmpty() && path.toFile().exists()) {
-      val name = path.fileName.toString() + ".zip"
-      zip(path, path.resolveSibling(name))
-    }
+    findPath(field.text)
+      ?.takeIf { it.toFile().isDirectory }
+      ?.also { zip(it) }
   }
 
   val p = JPanel(BorderLayout(5, 2))
@@ -80,10 +78,9 @@ private fun createUnzipPanel(): Component {
 
   val unzipButton = JButton("unzip")
   unzipButton.addActionListener {
-    val text = field.getText()
-    createTargetDirPath(text)?.also {
-      unzip(Paths.get(text), it)
-    }
+    findPath(field.text)
+      ?.takeIf { it.toFile().isFile }
+      ?.also { unzip(it) }
   }
 
   val p = JPanel(BorderLayout(5, 2))
@@ -94,27 +91,28 @@ private fun createUnzipPanel(): Component {
   return p
 }
 
-private fun zip(srcDir: Path, zipFile: Path) {
+private fun zip(srcDir: Path) {
   val parent = textArea.rootPane
+  val zipFile = srcDir.resolveSibling("${srcDir.fileName}.zip")
   runCatching {
     if (canOverwrite(parent, zipFile, "Zip")) {
       ZipUtils.zip(srcDir, zipFile)
     }
   }.onFailure {
-    LOGGER.info { "Cant zip! : $zipFile" }
+    LOGGER.info { "Can't zip: $srcDir (${it.message})" }
     UIManager.getLookAndFeel().provideErrorFeedback(textArea)
   }
 }
 
-private fun unzip(zipFile: Path, targetDir: Path) {
+private fun unzip(zipFile: Path) {
   val parent = textArea.rootPane
   runCatching {
+    val targetDir = getTargetDir(zipFile)
     if (canOverwrite(parent, targetDir, "Unzip")) {
-      createDirectoriesIfAbsent(targetDir)
       ZipUtils.unzip(zipFile, targetDir)
     }
   }.onFailure {
-    LOGGER.info { "Cant unzip! : $zipFile" }
+    LOGGER.info { "Can't unzip: $zipFile (${it.message})" }
     UIManager.getLookAndFeel().provideErrorFeedback(textArea)
   }
 }
@@ -141,26 +139,27 @@ private fun showOverwriteConfirm(
   return ret == JOptionPane.YES_OPTION
 }
 
-@Throws(IOException::class)
-private fun createDirectoriesIfAbsent(dir: Path) {
-  if (!dir.toFile().exists()) {
-    LOGGER.info { "mkdir0: $dir" }
-    Files.createDirectories(dir)
-  }
-}
+// Returns the absolute path if it exists and is not a root directory
+private fun findPath(text: String): Path? = runCatching {
+  text
+    .takeIf { it.isNotEmpty() }
+    ?.let { Paths.get(it).toAbsolutePath().normalize() }
+    ?.takeIf { it.fileName != null && it.toFile().exists() }
+}.getOrNull() // InvalidPathException: the text is not a valid path
 
-private fun createTargetDirPath(text: String): Path? {
-  val path = Paths.get(text)
-  return if (text.isEmpty() || !path.toFile().exists()) {
-    null
-  } else {
-    var name = path.fileName.toString()
-    val lastDotPos = name.lastIndexOf('.')
-    if (lastDotPos > 0) {
-      name = name.take(lastDotPos)
-    }
-    path.resolveSibling(name)
+@Throws(IOException::class)
+private fun getTargetDir(zipFile: Path): Path {
+  var name = zipFile.fileName.toString()
+  val lastDotPos = name.lastIndexOf('.')
+  if (lastDotPos > 0) {
+    name = name.take(lastDotPos)
   }
+  val targetDir = zipFile.resolveSibling(name)
+  // e.g. the zip file itself if it has no extension
+  if (targetDir.toFile().isFile) {
+    throw FileAlreadyExistsException(targetDir.toString())
+  }
+  return targetDir
 }
 
 private object ZipUtils {
@@ -191,26 +190,40 @@ private object ZipUtils {
     zipFilePath: Path,
     dstDir: Path,
   ) {
-    ZipFile(zipFilePath.toString()).use { zipFile ->
+    ZipFile(zipFilePath.toFile()).use { zipFile ->
+      createDirectoriesIfAbsent(dstDir)
       zipFile.entries().toList().forEach { entry ->
-        val name = entry.name
-        val path = dstDir.resolve(name)
-        if (name.endsWith("/")) {
-          LOGGER.info { "mkdir1: $path" }
-          Files.createDirectories(path)
+        val path = resolveEntry(dstDir, entry)
+        if (entry.isDirectory) {
+          createDirectoriesIfAbsent(path)
         } else {
-          path.parent?.takeUnless { it.toFile().exists() }?.also {
-            LOGGER.info { "mkdir2: $it" }
-            Files.createDirectories(it)
-          }
+          createDirectoriesIfAbsent(path.parent)
           LOGGER.info { "copy: $path" }
-          Files.copy(
-            zipFile.getInputStream(entry),
-            path,
-            StandardCopyOption.REPLACE_EXISTING,
-          )
+          zipFile.getInputStream(entry).use {
+            Files.copy(it, path, StandardCopyOption.REPLACE_EXISTING)
+          }
         }
       }
+    }
+  }
+
+  // Prevents "Zip Slip": an entry such as "../a.txt" must not escape from the target
+  @Throws(IOException::class)
+  private fun resolveEntry(targetDir: Path, entry: ZipEntry): Path {
+    val root = targetDir.normalize()
+    val path = root.resolve(entry.name).normalize()
+    val isRoot = path == root
+    if (!path.startsWith(root) || (isRoot && !entry.isDirectory)) {
+      throw IOException("Invalid zip entry: ${entry.name}")
+    }
+    return path
+  }
+
+  @Throws(IOException::class)
+  private fun createDirectoriesIfAbsent(dir: Path) {
+    if (!dir.toFile().exists()) {
+      LOGGER.info { "mkdir: $dir" }
+      Files.createDirectories(dir)
     }
   }
 }
