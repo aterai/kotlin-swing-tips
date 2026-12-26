@@ -12,7 +12,16 @@ import javax.swing.tree.DefaultTreeCellRenderer
 import javax.swing.tree.TreePath
 
 fun createUI(): Component {
-  val tree = JTree()
+  val tree = object : JTree() {
+    override fun updateUI() {
+      // BasicTreeUI does not remove its CellEditorListener from a custom cell editor
+      // when it is uninstalled, so make the JTree non-editable while the UI is replaced
+      val editable = isEditable
+      isEditable = false
+      super.updateUI()
+      isEditable = editable
+    }
+  }
   val renderer = tree.cellRenderer as? DefaultTreeCellRenderer
   tree.cellEditor = object : DefaultTreeCellEditor(tree, renderer) {
     override fun isCellEditable(e: EventObject?) =

@@ -19,7 +19,16 @@ fun createUI(): Component {
     }
   }
 
-  val tree2 = JTree()
+  val tree2 = object : JTree() {
+    override fun updateUI() {
+      // BasicTreeUI does not remove its CellEditorListener from a custom cell editor
+      // when it is uninstalled, so make the JTree non-editable while the UI is replaced
+      val editable = isEditable
+      isEditable = false
+      super.updateUI()
+      isEditable = editable
+    }
+  }
   (tree2.cellRenderer as? DefaultTreeCellRenderer)?.also {
     tree2.cellEditor = object : DefaultTreeCellEditor(tree2, it) {
       override fun isCellEditable(e: EventObject?): Boolean {

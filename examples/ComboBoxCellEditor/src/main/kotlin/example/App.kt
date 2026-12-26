@@ -20,11 +20,22 @@ fun createUI(): Component {
   leaf.add(DefaultMutableTreeNode(PluginNode("Plugin 3A", model2)))
   leaf.add(DefaultMutableTreeNode(PluginNode("Plugin 3B", model2)))
 
-  val tree = JTree(root)
+  val tree = object : JTree(root) {
+    override fun updateUI() {
+      // BasicTreeUI does not remove its CellEditorListener from a custom cell editor
+      // when it is uninstalled, so make the JTree non-editable while the UI is replaced
+      val editable = isEditable
+      isEditable = false
+      super.updateUI()
+      isEditable = editable
+    }
+  }
   tree.rowHeight = 0
-  tree.isEditable = true
   tree.cellRenderer = PluginCellRenderer(JComboBox())
+  // Set the editor first, otherwise isEditable = true creates a default editor
+  // whose TreeSelectionListener remains in this JTree
   tree.cellEditor = PluginCellEditor(JComboBox())
+  tree.isEditable = true
 
   val textArea = JTextArea(5, 1)
 
