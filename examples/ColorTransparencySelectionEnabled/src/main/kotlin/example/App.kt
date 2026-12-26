@@ -3,18 +3,26 @@ package example
 import java.awt.*
 import java.awt.event.ActionEvent
 import java.awt.event.ActionListener
-import java.awt.event.ComponentAdapter
-import java.awt.event.ComponentEvent
 import javax.swing.*
 import javax.swing.colorchooser.AbstractColorChooserPanel
 import javax.swing.plaf.basic.BasicColorChooserUI
 
+// Index of the alpha JSlider and JSpinner in the RGB ColorChooserPanel
+// (the CMYK ColorChooserPanel has them at index 4)
+private const val ALPHA_INDEX = 3
 private val defaultRadio = JRadioButton("Default")
 private val enabledRadio = JRadioButton("setEnabled(false)", true)
 
 fun createUI(): Component {
-  val label = JLabel()
-  label.isOpaque = true
+  val label = object : JLabel() {
+    override fun paintComponent(g: Graphics) {
+      // Keep the label non-opaque and fill the background here,
+      // so that the parent is repainted behind a translucent color
+      g.color = background
+      g.fillRect(0, 0, width, height)
+      super.paintComponent(g)
+    }
+  }
   label.background = Color.WHITE
 
   val button = JButton("open JColorChooser")
@@ -26,7 +34,7 @@ fun createUI(): Component {
   }
 
   return JPanel(BorderLayout(10, 10)).also {
-    it.add(makeBox(), BorderLayout.NORTH)
+    it.add(createBox(), BorderLayout.NORTH)
     it.add(label)
     it.add(button, BorderLayout.SOUTH)
     it.border = BorderFactory.createEmptyBorder(10, 10, 10, 10)
@@ -44,42 +52,33 @@ private fun getColor(parent: Container): Color? {
       }
     }
   }
-  for (ccPanel in cc.chooserPanels) {
-    // Java 9: ccPanel.setColorTransparencySelectionEnabled(colorTransparency)
-    if (rgbName == ccPanel.displayName) {
-      if (!defaultRadio.isSelected) {
-        EventQueue.invokeLater { setTransparencySelectionEnabled(ccPanel) }
-      }
-    } else {
-      cc.removeChooserPanel(ccPanel)
-    }
+  val rgbPanels = cc.chooserPanels.filter { it.displayName == rgbName }
+  // Replacing the chooser panels rebuilds their child components,
+  // so the alpha components must be changed after this call
+  cc.chooserPanels = rgbPanels.toTypedArray()
+  if (!defaultRadio.isSelected) {
+    // Java 9: it.setColorTransparencySelectionEnabled(false)
+    rgbPanels.forEach { disableTransparencySelection(it) }
   }
   val ok = ColorTracker(cc)
   val dialog = JColorChooser.createDialog(parent, "title", true, cc, ok, null)
-  dialog.addComponentListener(object : ComponentAdapter() {
-    override fun componentHidden(e: ComponentEvent) {
-      (e.component as? Window)?.dispose()
-    }
-  })
   dialog.isVisible = true // blocks until user brings dialog down...
-  val color = ok.color
-  return color
+  dialog.dispose()
+  return ok.color
 }
 
-private fun setTransparencySelectionEnabled(p: AbstractColorChooserPanel) {
+private fun disableTransparencySelection(p: AbstractColorChooserPanel) {
   val alphaName = UIManager.getString("ColorChooser.rgbAlphaText", p.locale)
-  var idx0 = 0
-  var idx1 = 0
-  for (c in SwingUtils.descendants(p)) {
-    when {
-      c is JLabel && alphaName == c.text -> setEnabledOrVisible(c)
-      c is JSlider && idx0++ == 3 -> setEnabledOrVisible(c)
-      c is JSpinner && idx1++ == 3 -> setEnabledOrVisible(c)
-    }
-  }
+  val list = SwingUtils.descendants(p)
+  list
+    .filterIsInstance<JLabel>()
+    .filter { it.text == alphaName }
+    .forEach { disableOrHide(it) }
+  list.filterIsInstance<JSlider>().getOrNull(ALPHA_INDEX)?.also { disableOrHide(it) }
+  list.filterIsInstance<JSpinner>().getOrNull(ALPHA_INDEX)?.also { disableOrHide(it) }
 }
 
-private fun setEnabledOrVisible(c: Component) {
+private fun disableOrHide(c: Component) {
   if (enabledRadio.isSelected) {
     c.isEnabled = false
   } else {
@@ -87,7 +86,7 @@ private fun setEnabledOrVisible(c: Component) {
   }
 }
 
-private fun makeBox(): Box {
+private fun createBox(): Box {
   val box = Box.createVerticalBox()
   box.border = BorderFactory.createTitledBorder("ColorTransparencySelectionEnabled")
   val bg = ButtonGroup()
