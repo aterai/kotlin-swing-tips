@@ -5,6 +5,7 @@ import java.awt.event.KeyEvent
 import java.awt.event.MouseEvent
 import java.util.EventObject
 import javax.swing.*
+import javax.swing.event.TreeSelectionListener
 
 fun createUI(): Component {
   val tabs = JTabbedPane()
@@ -40,6 +41,13 @@ private fun createTreePanel(): JPanel {
 
 private fun initTree(tree: JTree): JTree {
   tree.setEditable(true)
+  // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+  // so remove the previous one whenever the cell editor is replaced
+  tree.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY) { e ->
+    (e.oldValue as? TreeSelectionListener)?.also {
+      tree.removeTreeSelectionListener(it)
+    }
+  }
   val popup = JPopupMenu()
   popup.add("clearSelection()").addActionListener { tree.clearSelection() }
   popup.addSeparator()

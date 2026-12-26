@@ -2,10 +2,18 @@ package example
 
 import java.awt.*
 import javax.swing.*
+import javax.swing.event.TreeSelectionListener
 
 fun createUI(): Component {
   val tree = JTree()
   tree.isEditable = true
+  // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+  // so remove the previous one whenever the cell editor is replaced
+  tree.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY) { e ->
+    (e.oldValue as? TreeSelectionListener)?.also {
+      tree.removeTreeSelectionListener(it)
+    }
+  }
 
   val check = JCheckBox("InvokesStopCellEditing")
   check.addActionListener { e ->

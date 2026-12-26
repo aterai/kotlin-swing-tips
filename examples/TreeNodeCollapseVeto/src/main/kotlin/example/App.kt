@@ -3,24 +3,32 @@ package example
 import java.awt.*
 import javax.swing.*
 import javax.swing.event.TreeExpansionEvent
+import javax.swing.event.TreeSelectionListener
 import javax.swing.event.TreeWillExpandListener
 import javax.swing.plaf.IconUIResource
 import javax.swing.tree.ExpandVetoException
 
 fun createUI() = JPanel(GridLayout(1, 2, 5, 5)).also {
   it.add(JScrollPane(JTree()))
-  it.add(JScrollPane(makeTree()))
+  it.add(JScrollPane(createTree()))
   it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
   it.preferredSize = Dimension(320, 240)
 }
 
-private fun makeTree(): JTree {
+private fun createTree(): JTree {
   val emptyIcon = EmptyIcon()
   UIManager.put("Tree.expandedIcon", IconUIResource(emptyIcon))
   UIManager.put("Tree.collapsedIcon", IconUIResource(emptyIcon))
 
   val tree = JTree()
   tree.isEditable = true
+  // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+  // so remove the previous one whenever the cell editor is replaced
+  tree.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY) { e ->
+    (e.oldValue as? TreeSelectionListener)?.also {
+      tree.removeTreeSelectionListener(it)
+    }
+  }
   tree.border = BorderFactory.createEmptyBorder(4, 4, 4, 4)
   var row = 0
   while (row < tree.rowCount) {

@@ -3,6 +3,7 @@ package example
 import java.awt.*
 import java.util.EventObject
 import javax.swing.*
+import javax.swing.event.TreeSelectionListener
 import javax.swing.tree.DefaultTreeCellEditor
 import javax.swing.tree.DefaultTreeCellRenderer
 import javax.swing.tree.TreeNode
@@ -10,6 +11,13 @@ import javax.swing.tree.TreeNode
 fun createUI(): Component {
   val tree1 = JTree()
   tree1.isEditable = true
+  // DefaultTreeCellEditor registers itself as a TreeSelectionListener of the JTree,
+  // so remove the previous one whenever the cell editor is replaced
+  tree1.addPropertyChangeListener(JTree.CELL_EDITOR_PROPERTY) { e ->
+    (e.oldValue as? TreeSelectionListener)?.also {
+      tree1.removeTreeSelectionListener(it)
+    }
+  }
 
   val tree2 = JTree()
   (tree2.cellRenderer as? DefaultTreeCellRenderer)?.also {
@@ -23,13 +31,13 @@ fun createUI(): Component {
   tree2.isEditable = true
 
   return JPanel(GridLayout(1, 2)).also {
-    it.add(makeTitledPanel("DefaultTreeCellEditor", JScrollPane(tree1)))
-    it.add(makeTitledPanel("LeafTreeCellEditor", JScrollPane(tree2)))
+    it.add(createTitledPanel("DefaultTreeCellEditor", JScrollPane(tree1)))
+    it.add(createTitledPanel("LeafTreeCellEditor", JScrollPane(tree2)))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
