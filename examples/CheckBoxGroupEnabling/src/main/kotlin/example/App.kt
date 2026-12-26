@@ -20,14 +20,17 @@ import javax.swing.tree.TreePath
 fun createUI(): Component {
   val tree = object : JTree() {
     override fun updateUI() {
+      // Keep the JTree non-editable until the renderer and editor are set, otherwise
+      // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+      isEditable = false
       setCellRenderer(null)
       setCellEditor(null)
       super.updateUI()
-      isEditable = true
       isRootVisible = false
       setShowsRootHandles(false)
       setCellRenderer(CheckBoxNodeRenderer())
       setCellEditor(CheckBoxNodeEditor())
+      isEditable = true
     }
 
     override fun isPathEditable(path: TreePath): Boolean {
@@ -95,13 +98,13 @@ fun createUI(): Component {
   p.add(verticalBox, BorderLayout.NORTH)
 
   return JPanel(GridLayout(1, 2)).also {
-    it.add(makeTitledPanel("Box", JScrollPane(p)))
-    it.add(makeTitledPanel("JTree", JScrollPane(tree)))
+    it.add(createTitledPanel("Box", JScrollPane(p)))
+    it.add(createTitledPanel("JTree", JScrollPane(tree)))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {

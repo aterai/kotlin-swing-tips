@@ -12,15 +12,18 @@ import javax.swing.tree.TreeNode
 fun createUI(): Component {
   val tree = object : JTree() {
     override fun updateUI() {
+      // Keep the JTree non-editable until the renderer and editor are set, otherwise
+      // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+      isEditable = false
       setCellRenderer(null)
       setCellEditor(null)
       super.updateUI()
       setCellRenderer(ButtonCellRenderer())
       setCellEditor(ButtonCellEditor())
+      isEditable = true
       setRowHeight(0)
     }
   }
-  tree.isEditable = true
   return JPanel(BorderLayout()).also {
     it.add(JScrollPane(tree))
     it.preferredSize = Dimension(320, 240)

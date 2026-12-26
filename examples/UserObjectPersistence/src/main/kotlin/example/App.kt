@@ -83,14 +83,17 @@ private fun createUI(): Component {
 private fun makeTree(): JTree {
   val tree = object : JTree() {
     override fun updateUI() {
+      // Keep the JTree non-editable until the renderer and editor are set, otherwise
+      // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+      isEditable = false
       setCellRenderer(null)
       setCellEditor(null)
       super.updateUI()
       setCellRenderer(CheckBoxNodeRenderer())
       setCellEditor(CheckBoxNodeEditor())
+      isEditable = true
     }
   }
-  tree.isEditable = true
   tree.border = BorderFactory.createEmptyBorder(4, 4, 4, 4)
 
   val model = tree.model

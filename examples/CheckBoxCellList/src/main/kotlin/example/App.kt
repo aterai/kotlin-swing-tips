@@ -21,21 +21,24 @@ fun createUI(): Component {
 
   val list3 = object : JTree() {
     override fun updateUI() {
+      // Keep the JTree non-editable until the renderer and editor are set, otherwise
+      // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+      isEditable = false
       setCellRenderer(null)
       setCellEditor(null)
       super.updateUI()
-      isEditable = true
       isRootVisible = false
       setShowsRootHandles(false)
       setCellRenderer(CheckBoxNodeRenderer())
       setCellEditor(CheckBoxNodeEditor())
+      isEditable = true
     }
   }
 
   val p = JPanel(GridLayout(1, 3)).also {
-    it.add(makeTitledPanel("Box", JScrollPane(list1)))
-    it.add(makeTitledPanel("JList", JScrollPane(list2)))
-    it.add(makeTitledPanel("JTree", JScrollPane(list3)))
+    it.add(createTitledPanel("Box", JScrollPane(list1)))
+    it.add(createTitledPanel("JList", JScrollPane(list2)))
+    it.add(createTitledPanel("JTree", JScrollPane(list3)))
   }
 
   val root = DefaultMutableTreeNode("JTree")
@@ -67,7 +70,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {

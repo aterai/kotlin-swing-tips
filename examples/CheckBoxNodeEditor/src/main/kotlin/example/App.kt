@@ -7,12 +7,16 @@ import javax.swing.tree.DefaultMutableTreeNode
 private fun createUI(): Component {
   val tree = object : JTree() {
     override fun updateUI() {
+      // Keep the JTree non-editable until the renderer and editor are set, otherwise
+      // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+      isEditable = false
       setCellRenderer(null)
       setCellEditor(null)
       super.updateUI()
       // ???#1: JDK 1.6.0 bug??? Nimbus LnF
       setCellRenderer(CheckBoxNodeRenderer())
       setCellEditor(CheckBoxNodeEditor())
+      isEditable = true
     }
   }
   val model = tree.model
@@ -29,7 +33,6 @@ private fun createUI(): Component {
 
   model.addTreeModelListener(CheckBoxStatusUpdateListener())
 
-  tree.isEditable = true
   tree.border = BorderFactory.createEmptyBorder(4, 4, 4, 4)
 
   tree.expandRow(0)

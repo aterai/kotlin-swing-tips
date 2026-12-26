@@ -14,11 +14,15 @@ import javax.swing.tree.TreeNode
 fun createUI(): Component {
   val tree = object : JTree() {
     override fun updateUI() {
+      // Keep the JTree non-editable until the renderer and editor are set, otherwise
+      // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
+      isEditable = false
       setCellRenderer(null)
       setCellEditor(null)
       super.updateUI()
       setCellRenderer(CheckBoxNodeRenderer())
       setCellEditor(CheckBoxNodeEditor())
+      isEditable = true
     }
   }
   (tree.model.root as? DefaultMutableTreeNode)?.also { root ->
@@ -32,7 +36,6 @@ fun createUI(): Component {
         it.userObject = CheckBoxNode(it.userObject.toString(), isEven)
       }
   }
-  tree.isEditable = true
   tree.border = BorderFactory.createEmptyBorder(4, 4, 4, 4)
   for (i in 0..<tree.rowCount) {
     tree.expandRow(i)
