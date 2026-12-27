@@ -9,7 +9,6 @@ import javax.swing.undo.UndoManager
 import javax.swing.undo.UndoableEditSupport
 
 private const val BIT_LENGTH = 50
-private val ONE_PAD = "1".repeat(BIT_LENGTH)
 private val ZERO_PAD = "0".repeat(BIT_LENGTH)
 private var status = BigInteger("111000111", 2)
 private val undoSupport = UndoableEditSupport()
@@ -20,16 +19,13 @@ private val undoAction = UndoAction(um)
 private val redoAction = RedoAction(um)
 private val selectAllAction = object : AbstractAction("select all") {
   override fun actionPerformed(e: ActionEvent) {
-    val newValue = BigInteger(ONE_PAD, 2)
-    undoSupport.postEdit(StatusEdit(status, newValue))
-    updateCheckBoxes(newValue)
+    // 2^BIT_LENGTH - 1: the lowest BIT_LENGTH bits are all set
+    changeStatus(BigInteger.ONE.shiftLeft(BIT_LENGTH).subtract(BigInteger.ONE))
   }
 }
 private val clearAllAction = object : AbstractAction("clear all") {
   override fun actionPerformed(e: ActionEvent) {
-    val newValue = BigInteger.ZERO
-    undoSupport.postEdit(StatusEdit(status, newValue))
-    updateCheckBoxes(newValue)
+    changeStatus(BigInteger.ZERO)
   }
 }
 
@@ -53,25 +49,27 @@ fun createUI(): Component {
 }
 
 private fun makeCheckBox(idx: Int): JCheckBox {
-  val l = BigInteger.ONE.shiftLeft(idx)
-  val c = JCheckBox((idx + 1).toString(), status.and(l) != BigInteger.ZERO)
+  val c = JCheckBox((idx + 1).toString(), status.testBit(idx))
   c.addActionListener { e ->
-    val cb = e.source as? JCheckBox
-    val newValue = if (cb?.isSelected == true) status.or(l) else status.xor(l)
-    undoSupport.postEdit(StatusEdit(status, newValue))
-    status = newValue
-    label.text = print(status)
+    (e.source as? JCheckBox)?.also {
+      changeStatus(if (it.isSelected) status.setBit(idx) else status.clearBit(idx))
+    }
   }
   return c
+}
+
+private fun changeStatus(newValue: BigInteger) {
+  // Skip edits that change nothing, otherwise undo would appear to do nothing
+  if (newValue != status) {
+    undoSupport.postEdit(StatusEdit(status, newValue))
+    updateCheckBoxes(newValue)
+  }
 }
 
 private fun updateCheckBoxes(value: BigInteger) {
   status = value
   for (i in 0..<BIT_LENGTH) {
-    val l = BigInteger.ONE.shiftLeft(i)
-    (panel.getComponent(i) as? JCheckBox)?.also {
-      it.isSelected = status.and(l) != BigInteger.ZERO
-    }
+    (panel.getComponent(i) as? JCheckBox)?.isSelected = status.testBit(i)
   }
   label.text = print(status)
 }
