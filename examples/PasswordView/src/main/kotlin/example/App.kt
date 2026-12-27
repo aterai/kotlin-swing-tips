@@ -50,15 +50,24 @@ private class IconPasswordFieldUI : BasicPasswordFieldUI() {
   ) : PasswordView(element) {
     private val icon = StarIcon()
 
+    // PasswordView#drawEchoCharacter(Graphics, int, int, char) is kept for Java 8 compatibility
+    // Java 9: drawEchoCharacter(Graphics2D, float, float, char)
+    @Suppress("OVERRIDE_DEPRECATION")
     override fun drawEchoCharacter(
       g: Graphics,
       x: Int,
       y: Int,
       c: Char,
     ): Int {
+      // PasswordView computes the caret position and the hit test from
+      // FontMetrics#charWidth(echoChar), so the icon is centered in that cell
+      // and the returned advance must be the same width.
       val fm = g.fontMetrics
-      icon.paintIcon(null, g, x, y - fm.ascent)
-      return x + icon.iconWidth
+      val w = fm.charWidth(c)
+      val ix = x + (w - icon.iconWidth) / 2
+      val iy = y - fm.ascent + (fm.height - icon.iconHeight) / 2
+      icon.paintIcon(null, g, ix, iy)
+      return x + w
     }
   }
 
@@ -71,27 +80,29 @@ private class IconPasswordFieldUI : BasicPasswordFieldUI() {
 }
 
 private class StarIcon : Icon {
-  private val star = makeStar(6, 3, 8)
+  private val star = createStar(6, 3, 8)
+  private val bounds = star.bounds
 
-  fun makeStar(
+  private fun createStar(
     r1: Int,
     r2: Int,
-    vc: Int,
-  ): Path2D {
-    val or = r1.coerceAtLeast(r2).toDouble()
-    val ir = r1.coerceAtMost(r2).toDouble()
-    var agl = 0.0
-    val add = PI / vc
+    vertexCount: Int,
+  ): Shape {
+    val outerRadius = maxOf(r1, r2).toDouble()
+    val innerRadius = minOf(r1, r2).toDouble()
+    val step = PI / vertexCount
     val p = Path2D.Double()
-    p.moveTo(or, 0.0)
-    for (i in 0..<vc * 2 - 1) {
-      agl += add
-      val r = if (i % 2 == 0) ir else or
-      p.lineTo(r * cos(agl), r * sin(agl))
+    p.moveTo(outerRadius, 0.0)
+    for (i in 1..<vertexCount * 2) {
+      val r = if (i % 2 == 0) outerRadius else innerRadius
+      val angle = step * i
+      p.lineTo(r * cos(angle), r * sin(angle))
     }
     p.closePath()
-    val at = AffineTransform.getRotateInstance(-PI / 2.0, or, 0.0)
-    return Path2D.Double(p, at)
+    // Point the first vertex upward and move the center to (outerRadius, outerRadius)
+    val at = AffineTransform.getTranslateInstance(outerRadius, outerRadius)
+    at.rotate(-PI / 2.0)
+    return at.createTransformedShape(p)
   }
 
   override fun paintIcon(
@@ -111,9 +122,9 @@ private class StarIcon : Icon {
     g2.dispose()
   }
 
-  override fun getIconWidth() = star.bounds.width
+  override fun getIconWidth() = bounds.width
 
-  override fun getIconHeight() = star.bounds.height
+  override fun getIconHeight() = bounds.height
 }
 
 fun main() {
