@@ -15,8 +15,8 @@ private val model = DefaultTableModel(columnNames, 0)
 private val table = object : JTable(model) {
   override fun updateUI() {
     super.updateUI()
-    removeColumn(getColumnModel().getColumn(WORKER_COLUMN))
-    val progressColumn = getColumnModel().getColumn(PROGRESS_COLUMN)
+    val progressIndex = convertColumnIndexToView(PROGRESS_COLUMN)
+    val progressColumn = getColumnModel().getColumn(progressIndex)
     progressColumn.setCellRenderer(ProgressRenderer())
   }
 }
@@ -24,6 +24,10 @@ private var rowNumber = 0
 
 fun createUI(): Component {
   table.rowSorter = TableRowSorter(model)
+  // Hide the last column only once here, not in JTable#updateUI(), because the
+  // column no longer exists in the TableColumnModel when the LookAndFeel is
+  // changed. Its value (a SwingWorker) is still available from the TableModel.
+  table.removeColumn(table.columnModel.getColumn(WORKER_COLUMN))
   addProgressRow("Name 1", 100, null)
 
   val scrollPane = JScrollPane(table)
