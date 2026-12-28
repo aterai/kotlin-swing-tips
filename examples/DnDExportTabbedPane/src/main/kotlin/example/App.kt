@@ -439,14 +439,21 @@ private class TabTransferHandler : TransferHandler() {
     if (target !is DnDTabbedPane || data == null) {
       return false
     }
-    val src = data.tabbedPane
-    val index = target.dropLocation?.index ?: -1
-    if (target == src) {
-      src.convertTab(src.dragTabIndex, index) // getTargetTabIndex(e.getLocation()))
-    } else {
-      src.exportTab(src.dragTabIndex, target, index)
-    }
+    moveTab(data.tabbedPane, target, target.dropLocation?.index ?: -1)
     return true
+  }
+
+  private fun moveTab(
+    src: DnDTabbedPane,
+    target: DnDTabbedPane,
+    index: Int,
+  ) {
+    val dragTabIndex = src.dragTabIndex
+    if (target == src) {
+      src.convertTab(dragTabIndex, index)
+    } else {
+      src.exportTab(dragTabIndex, target, index)
+    }
   }
 
   override fun exportDone(
