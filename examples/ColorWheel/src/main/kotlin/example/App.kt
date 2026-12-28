@@ -14,53 +14,52 @@ fun createUI() = JPanel(BorderLayout()).also {
 }
 
 private class ColorWheel : JPanel() {
-  private val image = makeColorWheelImage()
+  // The soft-clipped color wheel does not depend on the panel size,
+  // so create it only once instead of on every paintComponent(...) call
+  private val colorWheelImage = createSoftClippedImage(createColorMap())
 
   override fun paintComponent(g: Graphics) {
     super.paintComponent(g)
-    val s = SIZE
-    val g2 = g.create() as? Graphics2D ?: return
+    g.drawImage(colorWheelImage, (width - SIZE) / 2, (height - SIZE) / 2, this)
+  }
 
+  private fun createSoftClippedImage(colorMap: BufferedImage): BufferedImage {
     // Soft Clipping
-    val gc = g2.deviceConfiguration
-    val buf = gc.createCompatibleImage(s, s, Transparency.TRANSLUCENT)
-    val g2d = buf.createGraphics()
-
-    g2d.composite = AlphaComposite.Src
-    g2d.setRenderingHint(
+    val buf = BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB)
+    val g2 = buf.createGraphics()
+    g2.composite = AlphaComposite.Src
+    g2.setRenderingHint(
       RenderingHints.KEY_ANTIALIASING,
       RenderingHints.VALUE_ANTIALIAS_ON,
     )
-    g2d.fill(Ellipse2D.Float(0f, 0f, s.toFloat(), s.toFloat()))
-
-    g2d.composite = AlphaComposite.SrcAtop
-    g2d.drawImage(image, 0, 0, null)
-    g2d.dispose()
-
-    g2.drawImage(buf, null, (width - s) / 2, (height - s) / 2)
+    g2.fill(Ellipse2D.Float(0f, 0f, SIZE.toFloat(), SIZE.toFloat()))
+    g2.composite = AlphaComposite.SrcAtop
+    g2.drawImage(colorMap, 0, 0, null)
     g2.dispose()
+    return buf
   }
 
   // Colors: a Color Dialog | Java Graphics
   // https://javagraphics.blogspot.com/2007/04/jcolorchooser-making-alternative.html
   //   https://javagraphics.java.net/
   //   http://www.javased.com/index.php?source_dir=SPREAD/src/colorpicker/swing/ColorPickerPanel.java
-  private fun makeColorWheelImage(): BufferedImage {
+  private fun createColorMap(): BufferedImage {
     val image = BufferedImage(SIZE, SIZE, BufferedImage.TYPE_INT_ARGB)
     val row = IntArray(SIZE)
     val radius = SIZE / 2.0
     for (yi in 0..<SIZE) {
-      val y = yi - radius
+      // Use the pixel center so that the wheel is symmetric about its center
+      val y = yi + .5 - radius
       for (xi in 0..<SIZE) {
-        val x = xi - radius
-        var theta = atan2(y, x) - 3.0 * PI / 2.0
-        if (theta < 0) {
-          theta += 2.0 * PI
-        }
+        val x = xi + .5 - radius
+        // Rotate by 90 degrees so that the hue 0f (red) is at the top.
+        // A negative hue is fine because Color.HSBtoRGB(...) uses only
+        // its fractional part (hue - floor(hue)).
+        val theta = atan2(y, x) + PI / 2.0
         val hue = (theta / (2.0 * PI)).toFloat()
-        val sat = minOf(hypot(x, y) / radius, 1.0).toFloat()
-        val bri = 1f
-        row[xi] = Color.HSBtoRGB(hue, sat, bri)
+        val saturation = minOf(hypot(x, y) / radius, 1.0).toFloat()
+        val brightness = 1f
+        row[xi] = Color.HSBtoRGB(hue, saturation, brightness)
       }
       image.raster.setDataElements(0, yi, SIZE, 1, row)
     }
