@@ -167,10 +167,7 @@ private class HierarchicalCellRenderer : DefaultTableCellRenderer() {
       row: Int,
     ): Boolean {
       val next = row + 1
-      if (next >= table.rowCount) {
-        return true
-      }
-      val o = table.getValueAt(next, 0)
+      val o = if (next < table.rowCount) table.getValueAt(next, 0) else null
       return !(o is RowNode && o.isContinuation)
     }
   }
