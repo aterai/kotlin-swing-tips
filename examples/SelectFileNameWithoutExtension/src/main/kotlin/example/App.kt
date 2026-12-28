@@ -10,29 +10,23 @@ import javax.swing.*
 
 fun createUI(): Component {
   val log = JTextArea()
-  val button1 = JButton("Default")
-  button1.addActionListener {
-    val chooser = JFileChooser()
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+  val defaultButton = JButton("Default")
+  defaultButton.addActionListener {
+    showOpenDialog(JFileChooser(), log)
   }
 
-  val button2 = JButton("ListView")
-  button2.addActionListener {
+  val listViewButton = JButton("ListView")
+  listViewButton.addActionListener {
     val chooser = JFileChooser()
     descendants(chooser)
       .filterIsInstance<JList<*>>()
-      .firstNotNullOf { addCellEditorListener(it) }
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+      .firstOrNull()
+      ?.also { addCellEditorListener(it) }
+    showOpenDialog(chooser, log)
   }
 
-  val button3 = JButton("DetailsView")
-  button3.addActionListener {
+  val detailsViewButton = JButton("DetailsView")
+  detailsViewButton.addActionListener {
     val chooser = JFileChooser()
     val cmd = "viewTypeDetails"
     val detailsAction = chooser.actionMap[cmd]
@@ -41,23 +35,21 @@ fun createUI(): Component {
     )
     descendants(chooser)
       .filterIsInstance<JTable>()
-      .firstNotNullOf { addCellEditorFocusListener(it) }
-    val retValue = chooser.showOpenDialog(log.rootPane)
-    if (retValue == JFileChooser.APPROVE_OPTION) {
-      log.text = chooser.selectedFile.absolutePath
-    }
+      .firstOrNull()
+      ?.also { addCellEditorFocusListener(it) }
+    showOpenDialog(chooser, log)
   }
 
   val p1 = JPanel()
-  val title1 = "The cell editor selects the whole filename"
+  val title1 = "The cell editor selects the whole file name"
   p1.setBorder(BorderFactory.createTitledBorder(title1))
-  p1.add(button1)
+  p1.add(defaultButton)
 
   val p2 = JPanel()
-  val title2 = "The cell editor selects the filename without the extension"
+  val title2 = "The cell editor selects the file name without the extension"
   p2.setBorder(BorderFactory.createTitledBorder(title2))
-  p2.add(button2)
-  p2.add(button3)
+  p2.add(listViewButton)
+  p2.add(detailsViewButton)
 
   val p = JPanel(GridLayout(2, 1))
   p.add(p1)
@@ -70,17 +62,28 @@ fun createUI(): Component {
   }
 }
 
+private fun showOpenDialog(
+  chooser: JFileChooser,
+  log: JTextArea,
+) {
+  val retValue = chooser.showOpenDialog(log.rootPane)
+  if (retValue == JFileChooser.APPROVE_OPTION) {
+    log.text = chooser.selectedFile.absolutePath
+  }
+}
+
 fun descendants(parent: Container): List<Component> =
   parent.components
     .filterIsInstance<Container>()
     .flatMap { listOf(it) + descendants(it) }
 
 private fun selectWithoutExtension(editor: JTextField) {
+  // Run after FilePane calls JTextField#selectAll() when editing starts
   EventQueue.invokeLater {
     val name = editor.getText()
     val end = name.lastIndexOf('.')
-    editor.selectionStart = 0
-    editor.selectionEnd = if (end > 0) end else name.length
+    // A leading dot (e.g. ".gitignore") is not treated as an extension separator
+    editor.select(0, if (end > 0) end else name.length)
   }
 }
 
@@ -102,12 +105,12 @@ private fun addCellEditorFocusListener(table: JTable) {
   val readOnly = UIManager.getBoolean("FileChooser.readOnly")
   val columnModel = table.columnModel
   if (!readOnly && columnModel.columnCount > 0) {
-    val tc = columnModel.getColumn(0)
-    val editor = tc.cellEditor as? DefaultCellEditor
-    val tf = editor?.component as? JTextField ?: return
-    tf.addFocusListener(object : FocusAdapter() {
+    val column = columnModel.getColumn(0)
+    val editor = column.cellEditor as? DefaultCellEditor
+    val field = editor?.component as? JTextField ?: return
+    field.addFocusListener(object : FocusAdapter() {
       override fun focusGained(e: FocusEvent) {
-        selectWithoutExtension(tf)
+        selectWithoutExtension(field)
       }
     })
   }
