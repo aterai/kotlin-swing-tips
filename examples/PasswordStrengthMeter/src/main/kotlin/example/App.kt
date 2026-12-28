@@ -69,11 +69,34 @@ enum class Strength(
   val label: String,
   val color: Color,
 ) {
-  NONE("", Color.GRAY),
+  NONE("None", Color.GRAY),
   WEAK("Weak", Color(0xE5_39_35)),
   FAIR("Fair", Color(0xFB_C0_2D)),
   GOOD("Good", Color(0x1E_88_E5)),
   STRONG("Strong", Color(0x43_A0_47)),
+}
+
+enum class CharacterClass(
+  val size: Int,
+) {
+  LOWER(26),
+  UPPER(26),
+  DIGIT(10),
+  SYMBOL(33),
+
+  // A rough estimate for non-ASCII characters
+  OTHER(100),
+  ;
+
+  companion object {
+    fun fromCodePoint(cp: Int) = when (cp) {
+      in 'a'.code..'z'.code -> LOWER
+      in 'A'.code..'Z'.code -> UPPER
+      in '0'.code..'9'.code -> DIGIT
+      in ' '.code..'~'.code -> SYMBOL
+      else -> OTHER
+    }
+  }
 }
 
 class PasswordScore(
@@ -92,18 +115,13 @@ class PasswordScore(
 // A simplified entropy estimate: effective length * log2(pool size)
 // See also NIST SP 800-63B and zxcvbn for more realistic estimates
 object PasswordScorer {
-  const val MIN_LENGTH = 8
-  const val FAIR_BITS = 40.0
-  const val GOOD_BITS = 60.0
-  const val STRONG_BITS = 80.0
+  private const val MIN_LENGTH = 8
+  private const val FAIR_BITS = 40.0
+  private const val GOOD_BITS = 60.0
+  private const val STRONG_BITS = 80.0
 
   // The weight of a character that is predictable from the previous ones
-  private const val PENALTY = .2
-  private const val LOWER = 26
-  private const val UPPER = 26
-  private const val DIGIT = 10
-  private const val SYMBOL = 33
-  private const val OTHER = 100
+  private const val LOW_WEIGHT = .2
 
   // A tiny blocklist for the demo, a real application should check a list of
   // commonly used, expected, or compromised passwords
@@ -129,10 +147,14 @@ object PasswordScorer {
   )
 
   fun evaluate(password: CharArray): PasswordScore {
-    val cps = toLowerCodePoints(password)
+    val cps = toCodePoints(password)
     try {
       val length = cps.size
-      val pool = poolSize(password)
+      val pool = poolSize(cps)
+      // The character classes are case-sensitive, but the predictability is not
+      for (i in cps.indices) {
+        cps[i] = Character.toLowerCase(cps[i])
+      }
       val effective = effectiveLength(cps)
       val bits = if (pool > 0) effective * log2(pool.toDouble()) else 0.0
       return PasswordScore(toStrength(length, bits), bits, length, effective, pool)
@@ -149,39 +171,20 @@ object PasswordScorer {
     else -> Strength.STRONG
   }
 
-  private fun toLowerCodePoints(password: CharArray): IntArray {
+  private fun toCodePoints(password: CharArray): IntArray {
     val cps = IntArray(Character.codePointCount(password, 0, password.size))
-    var i = 0
-    var j = 0
-    while (i < password.size) {
-      val cp = Character.codePointAt(password, i)
-      cps[j++] = Character.toLowerCase(cp)
-      i += Character.charCount(cp)
+    var offset = 0
+    for (i in cps.indices) {
+      cps[i] = Character.codePointAt(password, offset)
+      offset += Character.charCount(cps[i])
     }
     return cps
   }
 
-  private fun poolSize(password: CharArray): Int {
-    var lower = false
-    var upper = false
-    var digit = false
-    var symbol = false
-    var other = false
-    var i = 0
-    while (i < password.size) {
-      val cp = Character.codePointAt(password, i)
-      when (cp) {
-        in 'a'.code..'z'.code -> lower = true
-        in 'A'.code..'Z'.code -> upper = true
-        in '0'.code..'9'.code -> digit = true
-        in ' '.code..'~'.code -> symbol = true
-        else -> other = true
-      }
-      i += Character.charCount(cp)
-    }
-    return (if (lower) LOWER else 0) + (if (upper) UPPER else 0) +
-      (if (digit) DIGIT else 0) + (if (symbol) SYMBOL else 0) + (if (other) OTHER else 0)
-  }
+  private fun poolSize(cps: IntArray) = cps
+    .map { CharacterClass.fromCodePoint(it) }
+    .distinct()
+    .sumOf { it.size }
 
   private fun effectiveLength(cps: IntArray): Double {
     val inWord = markBlocklistWords(cps)
@@ -189,34 +192,24 @@ object PasswordScorer {
     var prevDelta = 0
     for (i in cps.indices) {
       val cp = cps[i]
-      var weight = 1.0
-      var delta = 0
-      if (i > 0) {
-        val prev = cps[i - 1]
-        delta = if (isSequenceKind(prev, cp)) cp - prev else 0
-        weight = when {
-          // The rest of a blocklisted word, only its first character counts
-          inWord[i] -> PENALTY
-
-          // A repeated character: aa, 11
-          cp == prev -> PENALTY
-
-          // The third or later character of a sequence: abc, 321
-          abs(delta) == 1 && delta == prevDelta -> PENALTY
-
-          else -> 1.0
-        }
-      }
+      // -1 is not a valid code point, so the first character is never predictable
+      val prev = if (i > 0) cps[i - 1] else -1
+      val delta = sequenceDelta(prev, cp)
+      // A repeated character: aa, 11
+      val repeated = cp == prev
+      // The third or later character of a sequence: abc, 321
+      val sequential = abs(delta) == 1 && delta == prevDelta
+      total += if (inWord[i] || repeated || sequential) LOW_WEIGHT else 1.0
       prevDelta = delta
-      total += weight
     }
     return total
   }
 
-  private fun isSequenceKind(a: Int, b: Int): Boolean {
-    val letters = Character.isLetter(a) && Character.isLetter(b)
-    val digits = Character.isDigit(a) && Character.isDigit(b)
-    return letters || digits
+  // Returns 0 unless both characters are letters or both are digits
+  private fun sequenceDelta(prev: Int, cp: Int): Int {
+    val letters = Character.isLetter(prev) && Character.isLetter(cp)
+    val digits = Character.isDigit(prev) && Character.isDigit(cp)
+    return if (letters || digits) cp - prev else 0
   }
 
   // Marks the characters of a blocklisted word except for its first character
@@ -246,10 +239,9 @@ class StrengthMeter : JPanel(GridLayout(1, LEVELS.size, 4, 0)) {
       // NONE lights no segment, WEAK lights the first one, ..., STRONG lights all
       val level = value.ordinal
       segments.forEachIndexed { i, s -> s.setState(i < level, i == level - 1) }
-      val text = if (value == Strength.NONE) "None" else value.label
       // In a subclass, accessibleContext refers to the protected field of
       // JComponent, which is null until getAccessibleContext() creates it
-      getAccessibleContext().accessibleDescription = "Password strength: $text"
+      getAccessibleContext().accessibleDescription = "Password strength: ${value.label}"
     }
 
   init {
