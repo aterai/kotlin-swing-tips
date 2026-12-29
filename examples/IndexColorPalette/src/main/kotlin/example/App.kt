@@ -2,8 +2,6 @@ package example
 
 import java.awt.*
 import java.awt.image.BufferedImage
-import java.awt.image.ColorModel
-import java.awt.image.DataBuffer
 import java.awt.image.IndexColorModel
 import javax.imageio.ImageIO
 import javax.swing.*
@@ -11,61 +9,23 @@ import javax.swing.*
 private val CELL_SIZE = Dimension(8, 8)
 
 fun createUI(): Component {
-  val p = JPanel()
-  val label1 = JLabel()
-  p.add(label1)
-  val label2 = JLabel()
-  p.add(label2)
-
   val url = Thread.currentThread().contextClassLoader.getResource("example/duke.gif")
-  val image = url?.openStream()?.use(ImageIO::read) ?: makeMissingImage()
+  val image = url?.openStream()?.use(ImageIO::read) ?: createMissingImage()
 
-  label1.icon = ImageIcon(image)
-
-  val colorModel = image.colorModel
-  val indexColorModel = colorModel as? IndexColorModel
-  val transIndex = indexColorModel?.transparentPixel ?: -1
-  val w = image.width
-  val h = image.height
-  val dataBuffer = image.raster.dataBuffer
-  label2.icon = ImageIcon(makeTestImage(dataBuffer, colorModel, w, h, transIndex))
-
+  val filledImage: Image
   val box = JPanel(GridBagLayout())
-  if (indexColorModel != null) {
-    val palette = object : JList<IndexedColor>(PaletteListModel(indexColorModel)) {
-      override fun updateUI() {
-        cellRenderer = null
-        super.updateUI()
-        layoutOrientation = HORIZONTAL_WRAP
-        visibleRowCount = 8
-        fixedCellWidth = CELL_SIZE.width
-        fixedCellHeight = CELL_SIZE.height
-        selectionModel.selectionMode = ListSelectionModel.SINGLE_INTERVAL_SELECTION
-        border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
-        val renderer = cellRenderer
-        setCellRenderer { list, value, index, isSelected, cellHasFocus ->
-          renderer
-            .getListCellRendererComponent(
-              list,
-              value,
-              index,
-              isSelected,
-              cellHasFocus,
-            ).also {
-              (it as? JLabel)?.also { label ->
-                label.icon = ColorIcon(value.color)
-                label.toolTipText = "index: ${value.index}"
-                val bc = if (value.isTransparent) Color.RED else Color.WHITE
-                label.border = BorderFactory.createLineBorder(bc)
-              }
-            }
-        }
-      }
-    }
-    box.add(JScrollPane(palette), GridBagConstraints())
+  val colorModel = image.colorModel
+  if (colorModel is IndexColorModel) {
+    filledImage = fillTransparentPixels(image, colorModel, Color.RED)
+    box.add(JScrollPane(createIndexedColorList(colorModel)))
   } else {
-    box.add(JLabel("No IndexColorModel"), GridBagConstraints())
+    filledImage = image
+    box.add(JLabel("No IndexColorModel"))
   }
+
+  val p = JPanel()
+  p.add(JLabel(ImageIcon(image)))
+  p.add(JLabel(ImageIcon(filledImage)))
 
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
@@ -75,29 +35,65 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTestImage(
-  dataBuffer: DataBuffer,
-  colorModel: ColorModel,
-  w: Int,
-  h: Int,
-  transIdx: Int,
-): Image {
-  val buf = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
-  for (y in 0..<h) {
-    for (x in 0..<w) {
-      val arrayIndex = x + y * w
-      val colorIndex = dataBuffer.getElem(arrayIndex)
-      if (transIdx == colorIndex) {
-        buf.setRGB(x, y, Color.RED.rgb)
-      } else {
-        buf.setRGB(x, y, colorModel.getRGB(colorIndex))
-      }
+private fun createIndexedColorList(
+  model: IndexColorModel,
+) = object : JList<IndexedColor>(PaletteListModel(model)) {
+  override fun updateUI() {
+    cellRenderer = null
+    super.updateUI()
+    layoutOrientation = HORIZONTAL_WRAP
+    visibleRowCount = 8
+    fixedCellWidth = CELL_SIZE.width
+    fixedCellHeight = CELL_SIZE.height
+    selectionModel.selectionMode = ListSelectionModel.SINGLE_INTERVAL_SELECTION
+    border = BorderFactory.createEmptyBorder(2, 2, 2, 2)
+    val renderer = cellRenderer
+    setCellRenderer { list, value, index, isSelected, cellHasFocus ->
+      renderer
+        .getListCellRendererComponent(
+          list,
+          value,
+          index,
+          isSelected,
+          cellHasFocus,
+        ).also {
+          (it as? JLabel)?.also { label ->
+            label.icon = ColorIcon(value.color)
+            label.toolTipText = "index: ${value.index}"
+            val bc = if (value.isTransparent) Color.RED else Color.WHITE
+            label.border = BorderFactory.createLineBorder(bc)
+          }
+        }
     }
   }
-  return buf
 }
 
-private fun makeMissingImage(): BufferedImage {
+private fun fillTransparentPixels(
+  image: BufferedImage,
+  model: IndexColorModel,
+  color: Color,
+): Image {
+  val size = model.mapSize
+  val palette = IntArray(size)
+  model.getRGBs(palette)
+  val transparentIndex = model.transparentPixel
+  if (transparentIndex >= 0) {
+    palette[transparentIndex] = color.rgb
+  }
+  // Only the palette is replaced, the pixels (color indices) are shared with the original image
+  val filledModel = IndexColorModel(
+    model.pixelSize,
+    size,
+    palette,
+    0,
+    true,
+    -1,
+    model.transferType,
+  )
+  return BufferedImage(filledModel, image.raster, false, null)
+}
+
+private fun createMissingImage(): BufferedImage {
   val missingIcon = UIManager.getIcon("OptionPane.errorIcon")
   val w = missingIcon.iconWidth
   val h = missingIcon.iconHeight
