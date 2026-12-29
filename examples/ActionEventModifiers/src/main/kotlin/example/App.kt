@@ -42,17 +42,7 @@ fun createUI(): Component {
   field.addKeyListener(listener)
 
   val button = JButton("TEST: ActionEvent#getModifiers()")
-  button.addActionListener { e ->
-    // BAD EXAMPLE: val isShiftDown = (e.getModifiers() & InputEvent.SHIFT_MASK) != 0
-    // Always use ActionEvent.*_MASK instead of InputEvent.*_MASK in ActionListener
-    val isShiftDown = e.modifiers and ActionEvent.SHIFT_MASK != 0
-    logger.info {
-      if (isShiftDown) "JButton: Shift is Down" else "JButton: Shift is Up"
-    }
-    if (e.modifiers and AWTEvent.MOUSE_EVENT_MASK.toInt() != 0) {
-      logger.info { "JButton: Mouse event mask" }
-    }
-  }
+  button.addActionListener { info(it) }
 
   val p = JPanel(GridLayout(2, 1, 5, 5))
   p.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
@@ -62,7 +52,7 @@ fun createUI(): Component {
   return JPanel(BorderLayout()).also {
     EventQueue.invokeLater {
       val root = it.rootPane
-      root.jMenuBar = makeManuBar()
+      root.jMenuBar = createMenuBar()
       root.defaultButton = button
     }
     it.add(p, BorderLayout.NORTH)
@@ -71,7 +61,21 @@ fun createUI(): Component {
   }
 }
 
-private fun makeManuBar(): JMenuBar {
+private fun info(e: ActionEvent) {
+  val name = e.source.javaClass.simpleName
+  // BAD EXAMPLE: val isShiftDown = (e.getModifiers() & InputEvent.SHIFT_MASK) != 0
+  // Always use ActionEvent.*_MASK instead of InputEvent.*_MASK in ActionListener
+  val isShiftDown = e.modifiers and ActionEvent.SHIFT_MASK != 0
+  val state = if (isShiftDown) "Down" else "Up"
+  logger.info { "$name: Shift is $state" }
+  // AWTEvent.MOUSE_EVENT_MASK has the same value(16) as InputEvent.BUTTON1_MASK,
+  // so this bit is set when the action is triggered by the left mouse button
+  if (e.modifiers and AWTEvent.MOUSE_EVENT_MASK.toInt() != 0) {
+    logger.info { "$name: Mouse event mask" }
+  }
+}
+
+private fun createMenuBar(): JMenuBar {
   val menuBar = JMenuBar()
   val menu = menuBar.add(JMenu("Test"))
   menu.mnemonic = KeyEvent.VK_T
@@ -81,19 +85,11 @@ private fun makeManuBar(): JMenuBar {
       Toolkit.getDefaultToolkit().beep()
     }
   }
-  val item = menu.add(a2)
+  val item = JMenuItem(a2)
+  item.addActionListener { info(it) }
   item.accelerator = KeyStroke.getKeyStroke("shift 1")
-  // getKeyStroke(KeyEvent.VK_1, InputEvent.SHIFT_DOWN_MASK)
-  item.mnemonic = KeyEvent.VK_I
-  item.addActionListener { e ->
-    val isShiftDown = e.modifiers and ActionEvent.SHIFT_MASK != 0
-    logger.info {
-      if (isShiftDown) "JMenuItem: Shift is Down" else "JMenuItem: Shift is Up"
-    }
-    if (e.modifiers and AWTEvent.MOUSE_EVENT_MASK.toInt() != 0) {
-      logger.info { "JMenuItem: Mouse event mask" }
-    }
-  }
+  item.mnemonic = KeyEvent.VK_B
+  menu.add(item)
   return menuBar
 }
 
