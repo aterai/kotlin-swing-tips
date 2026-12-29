@@ -10,9 +10,9 @@ import javax.swing.*
 fun createUI(): Component {
   val textArea = JTextArea()
   val p = JPanel(GridLayout(0, 1))
-  p.add(makeComboBox(textArea))
-  p.add(makeCheckBoxes(textArea))
-  p.add(makeRadioButtons(textArea))
+  p.add(createComboBox(textArea))
+  p.add(createCheckBoxes(textArea))
+  p.add(createRadioButtons(textArea))
 
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
@@ -21,7 +21,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeComboBox(textArea: JTextArea): Component {
+private fun createComboBox(textArea: JTextArea): Component {
   val combo = JComboBox(DayOfWeek.entries.toTypedArray())
   combo.addItemListener { e ->
     val c = e.itemSelectable
@@ -32,7 +32,8 @@ private fun makeComboBox(textArea: JTextArea): Component {
   combo.addActionListener { e ->
     val c = e.source
     val dow = combo.getItemAt(combo.selectedIndex)?.toString()
-    val b = "comboBoxChanged" == e.actionCommand
+    // The action command is always "comboBoxChanged", even when the selection is cleared
+    val b = combo.selectedIndex >= 0
     print(textArea, e, c.javaClass, b, dow)
   }
 
@@ -47,7 +48,7 @@ private fun makeComboBox(textArea: JTextArea): Component {
   return p
 }
 
-private fun makeCheckBoxes(textArea: JTextArea): Component {
+private fun createCheckBoxes(textArea: JTextArea): Component {
   val il = ItemListener { e ->
     val c = e.itemSelectable
     val b = e.stateChange == ItemEvent.SELECTED
@@ -83,7 +84,7 @@ private fun makeCheckBoxes(textArea: JTextArea): Component {
   return JScrollPane(p)
 }
 
-private fun makeRadioButtons(textArea: JTextArea): Component {
+private fun createRadioButtons(textArea: JTextArea): Component {
   val bg = ButtonGroup()
   val il = ItemListener { e ->
     val c = e.itemSelectable
@@ -99,6 +100,8 @@ private fun makeRadioButtons(textArea: JTextArea): Component {
 
   val p = Box.createHorizontalBox()
   DayOfWeek.entries.map { JRadioButton(it.toString()) }.forEach {
+    // ButtonModel#getActionCommand() returns null unless it is set explicitly
+    it.actionCommand = it.text
     it.addItemListener(il)
     it.addActionListener(al)
     p.add(it)
@@ -109,12 +112,8 @@ private fun makeRadioButtons(textArea: JTextArea): Component {
   button0.addActionListener { bg.clearSelection() }
 
   val button1 = JButton("MONDAY")
-  button1.addActionListener {
-    bg.elements
-      .toList()
-      .firstOrNull()
-      ?.let { it.isSelected = !it.isSelected }
-  }
+  button1.addActionListener { bg.elements.nextElement().isSelected = true }
+
   p.add(button0)
   p.add(button1)
   return JScrollPane(p)
@@ -127,9 +126,9 @@ private fun print(
   isSelected: Boolean,
   cmd: Any?,
 ) {
-  val l = e.javaClass.simpleName
-  val s = if (isSelected) "SELECTED" else "DESELECTED"
-  log.append("%-14s %s %-10s %s%n".format(l, clz.simpleName, s, cmd ?: "NULL"))
+  val event = e.javaClass.simpleName
+  val state = if (isSelected) "SELECTED" else "DESELECTED"
+  log.append("%-14s %s %-10s %s%n".format(event, clz.simpleName, state, cmd ?: "NULL"))
   log.caretPosition = log.document.length
 }
 
