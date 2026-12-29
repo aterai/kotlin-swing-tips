@@ -5,34 +5,21 @@ import javax.swing.*
 
 fun createUI(): Component {
   val tabbedPane = JTabbedPane()
-  tabbedPane.addTab("SpringLayout", createCmp1())
-  tabbedPane.addTab("Custom BorderLayout", createCmp2())
+  tabbedPane.addTab("SpringLayout", createSpringLayoutPanel())
+  tabbedPane.addTab("Custom BorderLayout", createBorderLayoutPanel())
   return JPanel(BorderLayout()).also {
     it.add(tabbedPane)
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun createCmp1(): Component {
+private fun createSpringLayoutPanel(): Component {
   val leftList = createList(createListModel())
-  val lsp = JScrollPane(leftList)
-  lsp.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
-
+  val lsp = createScrollPane(leftList)
   val rightList = createList(DefaultListModel<String>())
-  val rsp = JScrollPane(rightList)
-  rsp.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+  val rsp = createScrollPane(rightList)
 
-  val button1 = createButton(">")
-  button1.addActionListener {
-    move(leftList, rightList)
-  }
-
-  val button2 = createButton("<")
-  button2.addActionListener {
-    move(rightList, leftList)
-  }
-
-  val box = createCenterBox(button1, button2)
+  val box = createCenterBox(leftList, rightList)
   val layout = SpringLayout()
   val panel = JPanel(layout)
   panel.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
@@ -65,52 +52,18 @@ private fun createCmp1(): Component {
   return panel
 }
 
-private fun createCmp2(): Component {
+private fun createBorderLayoutPanel(): Component {
   val leftList = createList(createListModel())
-  val lsp = JScrollPane(leftList)
-  lsp.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+  val lsp = createScrollPane(leftList)
   val rightList = createList(DefaultListModel<String>())
-  val rsp = JScrollPane(rightList)
-  rsp.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+  val rsp = createScrollPane(rightList)
 
-  val button1 = createButton(">")
-  button1.addActionListener {
-    move(leftList, rightList)
-  }
+  val box = createCenterBox(leftList, rightList)
 
-  val button2 = createButton("<")
-  button2.addActionListener {
-    move(rightList, leftList)
-  }
-
-  val box = createCenterBox(button1, button2)
-  val layout = object : BorderLayout(0, 0) {
-    override fun layoutContainer(target: Container) {
-      synchronized(target.treeLock) {
-        val r = SwingUtilities.calculateInnerArea(target as? JComponent, null)
-        val hgp = getHgap()
-        var wc = r.width
-        var we = wc / 2
-        var ww = wc - we
-
-        getLayoutComponent(CENTER)?.also {
-          val d = it.preferredSize
-          wc -= d.width + hgp * 2
-          we = wc / 2
-          ww = wc - we
-          it.setBounds(r.x + hgp + ww, r.y, wc, r.height)
-        }
-
-        getLayoutComponent(EAST)?.setBounds(r.x + r.width - we, r.y, we, r.height)
-
-        getLayoutComponent(WEST)?.setBounds(r.x, r.y, ww, r.height)
-      }
-    }
-  }
-  val panel = JPanel(layout)
+  val panel = JPanel(ThreeColumnLayout(0, 0))
   panel.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
   panel.add(lsp, BorderLayout.WEST)
-  panel.add(box)
+  panel.add(box, BorderLayout.CENTER)
   panel.add(rsp, BorderLayout.EAST)
   return panel
 }
@@ -119,28 +72,21 @@ private fun <E> move(
   from: JList<E>,
   to: JList<E>,
 ) {
-  val sm = from.selectionModel
-  val selectedIndices = from.selectedIndices
-  val fromModel = from.model as? DefaultListModel<E>
+  val selectedValues = from.selectedValuesList
   val toModel = to.model as? DefaultListModel<E>
-  if (fromModel == null || toModel == null) {
+  if (selectedValues.isEmpty() || toModel == null) {
     return
   }
-  val unselectedValues = mutableListOf<E>()
+  selectedValues.forEach { toModel.addElement(it) }
+  // Replacing the model is faster than removing many items one by one
+  val fromModel = from.model
+  val model = DefaultListModel<E>()
   for (i in 0..<fromModel.size) {
-    if (!sm.isSelectedIndex(i)) {
-      unselectedValues.add(fromModel.getElementAt(i))
+    if (!from.isSelectedIndex(i)) {
+      model.addElement(fromModel.getElementAt(i))
     }
   }
-  if (selectedIndices.isNotEmpty()) {
-    for (i in selectedIndices) {
-      toModel.addElement(fromModel[i])
-    }
-    fromModel.clear()
-    val model = DefaultListModel<E>()
-    unselectedValues.forEach { model.addElement(it) }
-    from.model = model
-  }
+  from.model = model
 }
 
 private fun createListModel(): DefaultListModel<String> {
@@ -169,6 +115,12 @@ private fun <E> createList(model: ListModel<E>): JList<E> {
   return list
 }
 
+private fun createScrollPane(view: Component): JScrollPane {
+  val scroll = JScrollPane(view)
+  scroll.horizontalScrollBarPolicy = ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER
+  return scroll
+}
+
 private fun createButton(title: String): JButton {
   val button = JButton(title)
   button.isFocusable = false
@@ -176,16 +128,48 @@ private fun createButton(title: String): JButton {
   return button
 }
 
-private fun createCenterBox(vararg buttons: JButton): Component {
+private fun <E> createCenterBox(
+  leftList: JList<E>,
+  rightList: JList<E>,
+): Component {
+  val button1 = createButton(">")
+  button1.addActionListener { move(leftList, rightList) }
+
+  val button2 = createButton("<")
+  button2.addActionListener { move(rightList, leftList) }
+
   val box = Box.createVerticalBox()
   box.border = BorderFactory.createEmptyBorder(0, 5, 0, 5)
   box.add(Box.createVerticalGlue())
-  for (b in buttons) {
+  for (b in listOf(button1, button2)) {
     box.add(b)
     box.add(Box.createVerticalStrut(20))
   }
   box.add(Box.createVerticalGlue())
   return box
+}
+
+private class ThreeColumnLayout(
+  hgap: Int,
+  vgap: Int,
+) : BorderLayout(hgap, vgap) {
+  override fun layoutContainer(target: Container) {
+    synchronized(target.treeLock) {
+      val r = SwingUtilities.calculateInnerArea(target as? JComponent, null)
+      var sideWidth = r.width
+      getLayoutComponent(CENTER)?.also {
+        val centerWidth = it.preferredSize.width
+        sideWidth = maxOf(0, r.width - centerWidth - hgap * 2)
+        val westWidth = sideWidth - sideWidth / 2
+        it.setBounds(r.x + westWidth + hgap, r.y, centerWidth, r.height)
+      }
+      val eastWidth = sideWidth / 2
+      getLayoutComponent(EAST)
+        ?.setBounds(r.x + r.width - eastWidth, r.y, eastWidth, r.height)
+      getLayoutComponent(WEST)
+        ?.setBounds(r.x, r.y, sideWidth - eastWidth, r.height)
+    }
+  }
 }
 
 fun main() {
