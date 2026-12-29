@@ -1,6 +1,7 @@
 package example
 
 import java.awt.*
+import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.util.Base64
@@ -45,11 +46,14 @@ fun createUI(): Component {
     val b64 = textArea.text
     if (b64.isNotEmpty()) {
       runCatching {
-        // val dec = Base64.getDecoder().decode(b64.toByteArray(StandardCharsets.ISO_8859_1))
-        val dec = Base64.getDecoder().decode(b64)
-        ByteArrayInputStream(dec).use {
-          label.icon = ImageIcon(ImageIO.read(it))
-        }
+        // Decoder#decode(...) throws IllegalArgumentException if the text is not valid Base64
+        val bytes = Base64.getDecoder().decode(b64)
+        // ImageIO.read(...) returns null if the data is not a supported image format
+        val image: BufferedImage? = ByteArrayInputStream(bytes).use(ImageIO::read)
+        requireNotNull(image) { "Unsupported image format" }
+      }.onSuccess {
+        label.icon = ImageIcon(it)
+        label.text = null
       }.onFailure {
         label.icon = null
         label.text = it.message
