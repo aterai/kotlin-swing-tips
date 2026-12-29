@@ -5,14 +5,12 @@ import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import java.awt.datatransfer.UnsupportedFlavorException
 import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
-import java.io.OutputStreamWriter
 import java.io.Reader
 import java.io.StringReader
+import java.io.StringWriter
 import java.nio.charset.Charset
-import java.nio.charset.StandardCharsets
 import javax.swing.*
 import javax.swing.text.AttributeSet
 import javax.swing.text.BadLocationException
@@ -66,51 +64,40 @@ private class TextComponentPopupMenu : JPopupMenu() {
     }
   }
 
-  fun copyHtmlTextToClipboard(textPane: JTextPane) {
-    val clipboard = Toolkit.getDefaultToolkit().systemClipboard
-    val start = textPane.selectionStart
-    val end = textPane.selectionEnd
-    val length = end - start
-    val doc = textPane.styledDocument
+  private fun copyHtmlTextToClipboard(textPane: JTextPane) {
     runCatching {
-      ByteArrayOutputStream().use { os ->
-        OutputStreamWriter(os, StandardCharsets.UTF_8).use { writer ->
-          val w = MinimalHTMLWriter(writer, doc, start, length)
-          w.write()
-          writer.flush()
-          val contents = os.toString()
-          val plain = doc.getText(start, length)
-          val transferable = BasicTransferable(plain, contents)
-          clipboard.setContents(transferable, null)
-        }
-      }
+      val html = getSelectedHtml(textPane)
+      val plain = textPane.selectedText
+      setClipboardContents(BasicTransferable(plain, html))
     }.onFailure {
       UIManager.getLookAndFeel().provideErrorFeedback(textPane)
       it.printStackTrace()
     }
   }
 
-  fun copyHtmlToClipboard(textPane: JTextPane) {
-    val clipboard = Toolkit.getDefaultToolkit().systemClipboard
-    val start = textPane.selectionStart
-    val end = textPane.selectionEnd
-    val length = end - start
-    val styledDocument = textPane.styledDocument
+  private fun copyHtmlToClipboard(textPane: JTextPane) {
     runCatching {
-      ByteArrayOutputStream().use { os ->
-        OutputStreamWriter(os, StandardCharsets.UTF_8).use { writer ->
-          val w = MinimalHTMLWriter(writer, styledDocument, start, length)
-          w.write()
-          writer.flush()
-          val contents = os.toString()
-          val htmlTransferable = HtmlTransferable(contents)
-          clipboard.setContents(htmlTransferable, null)
-        }
-      }
+      setClipboardContents(HtmlTransferable(getSelectedHtml(textPane)))
     }.onFailure {
       UIManager.getLookAndFeel().provideErrorFeedback(textPane)
       it.printStackTrace()
     }
+  }
+
+  @Throws(IOException::class, BadLocationException::class)
+  private fun getSelectedHtml(textPane: JTextPane): String {
+    val start = textPane.selectionStart
+    val length = textPane.selectionEnd - start
+    val doc = textPane.styledDocument
+    // Write to a String directly so that the result does not depend on the default charset
+    return StringWriter().use {
+      MinimalHTMLWriter(it, doc, start, length).write()
+      it.toString()
+    }
+  }
+
+  private fun setClipboardContents(contents: Transferable) {
+    Toolkit.getDefaultToolkit().systemClipboard.setContents(contents, null)
   }
 
   override fun show(
@@ -175,7 +162,7 @@ private class BasicTransferable(
     // richerFlavors.contains(flavor) -> getRicherData
     htmlFlavors.contains(flavor) -> getHtmlTransferData(flavor)
 
-    plainFlavors.contains(flavor) -> getPlaneTransferData(flavor)
+    plainFlavors.contains(flavor) -> getPlainTransferData(flavor)
 
     stringFlavors.contains(flavor) -> plainData
 
@@ -198,13 +185,13 @@ private class BasicTransferable(
   }
 
   @Throws(IOException::class, UnsupportedFlavorException::class)
-  fun getPlaneTransferData(
+  fun getPlainTransferData(
     flavor: DataFlavor?,
   ): Any = when (flavor?.representationClass) {
     String::class.java -> plainData
     Reader::class.java -> StringReader(plainData)
     InputStream::class.java -> createInputStream(flavor, plainData)
-    else -> UnsupportedFlavorException(flavor)
+    else -> throw UnsupportedFlavorException(flavor)
   }
 }
 
@@ -296,10 +283,10 @@ private class SimpleSyntaxDocument : DefaultStyledDocument() {
     return endOfToken + 1
   }
 
-  fun isDelimiter(ch: Char) = Character.isWhitespace(ch) || OPERANDS.indexOf(ch) >= 0
+  fun isDelimiter(ch: Char) = Character.isWhitespace(ch) || DELIMITERS.indexOf(ch) >= 0
 
   companion object {
-    private const val OPERANDS = ".,"
+    private const val DELIMITERS = ".,"
   }
 }
 
