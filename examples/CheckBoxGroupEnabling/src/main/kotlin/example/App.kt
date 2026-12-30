@@ -15,6 +15,7 @@ import javax.swing.tree.DefaultTreeModel
 import javax.swing.tree.ExpandVetoException
 import javax.swing.tree.TreeCellEditor
 import javax.swing.tree.TreeCellRenderer
+import javax.swing.tree.TreeNode
 import javax.swing.tree.TreePath
 
 fun createUI(): Component {
@@ -59,7 +60,7 @@ fun createUI(): Component {
   tree.addTreeWillExpandListener(handler)
 
   val verticalBox = Box.createVerticalBox()
-  val map = mutableMapOf<String, Component>()
+  val map = mutableMapOf<TreeNode, Component>()
   val model = tree.model
   (model.root as? DefaultMutableTreeNode)
     ?.preorderEnumeration()
@@ -70,7 +71,8 @@ fun createUI(): Component {
       it.userObject = CheckBoxNode(title, false, !it.isLeaf)
       if (!it.isRoot) {
         val c = JCheckBox(title, false)
-        map[title] = c
+        // Use the node itself as the key, so nodes with the same name are distinguished
+        map[it] = c
         if (!it.isLeaf) {
           verticalBox.add(Box.createVerticalStrut(5))
           c.addActionListener { e ->
@@ -78,11 +80,7 @@ fun createUI(): Component {
             it
               .children()
               .toList()
-              .filterIsInstance<DefaultMutableTreeNode>()
-              .forEach { child ->
-                val cn = child.userObject as? CheckBoxNode
-                map[cn?.text]?.isEnabled = selected
-              }
+              .forEach { child -> map[child]?.isEnabled = selected }
           }
         }
         c.isEnabled = !it.isLeaf
@@ -214,27 +212,29 @@ private class CheckBoxStatusUpdateListener : TreeModelListener {
 
   override fun treeNodesChanged(e: TreeModelEvent) {
     val model = e.source as? DefaultTreeModel
-    if (model == null || adjusting) {
+    // TreeModelEvent#getChildren() returns null if the root node has changed,
+    // but the root node is hidden and has no check box, so ignore it
+    val children: Array<Any>? = e.children
+    if (model == null || children == null || adjusting) {
       return
     }
     adjusting = true
-    val children = e.children
-    val isOnlyOneNodeSelected = children?.size == 1
-    val current = if (isOnlyOneNodeSelected) children[0] else model.root
-    if (current is DefaultMutableTreeNode) {
-      val selected = (current.userObject as? CheckBoxNode)?.selected == true
-      e.children.filterIsInstance<DefaultMutableTreeNode>().forEach {
-        updateAllChildrenUserObject(it, selected)
+    try {
+      children.filterIsInstance<DefaultMutableTreeNode>().forEach {
+        updateDescendants(model, it)
       }
-      model.nodeChanged(e.treePath.lastPathComponent as? DefaultMutableTreeNode)
+    } finally {
+      // Always reset the flag, otherwise this listener stops working after an exception
+      adjusting = false
     }
-    adjusting = false
   }
 
-  private fun updateAllChildrenUserObject(
+  // Enable the descendant nodes only when the parent node is selected
+  private fun updateDescendants(
+    model: DefaultTreeModel,
     parent: DefaultMutableTreeNode,
-    enabled: Boolean,
   ) {
+    val enabled = (parent.userObject as? CheckBoxNode)?.selected == true
     parent
       .breadthFirstEnumeration()
       .toList()
@@ -243,6 +243,7 @@ private class CheckBoxStatusUpdateListener : TreeModelListener {
       .forEach { node ->
         (node.userObject as? CheckBoxNode)?.also {
           node.userObject = CheckBoxNode(it.text, it.selected, enabled)
+          model.nodeChanged(node)
         }
       }
   }
