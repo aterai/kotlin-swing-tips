@@ -14,12 +14,12 @@ import javax.swing.tree.TreeCellEditor
 import javax.swing.tree.TreeCellRenderer
 
 fun createUI(): Component {
-  val list1 = Box.createVerticalBox()
+  val box = Box.createVerticalBox()
 
   val model = DefaultListModel<CheckBoxNode>()
-  val list2 = CheckBoxList(model)
+  val list = CheckBoxList(model)
 
-  val list3 = object : JTree() {
+  val tree = object : JTree() {
     override fun updateUI() {
       // Keep the JTree non-editable until the renderer and editor are set, otherwise
       // BasicTreeUI creates default editors whose TreeSelectionListeners remain in it
@@ -36,9 +36,9 @@ fun createUI(): Component {
   }
 
   val p = JPanel(GridLayout(1, 3)).also {
-    it.add(createTitledPanel("Box", JScrollPane(list1)))
-    it.add(createTitledPanel("JList", JScrollPane(list2)))
-    it.add(createTitledPanel("JTree", JScrollPane(list3)))
+    it.add(createTitledPanel("Box", JScrollPane(box)))
+    it.add(createTitledPanel("JList", JScrollPane(list)))
+    it.add(createTitledPanel("JTree", JScrollPane(tree)))
   }
 
   val root = DefaultMutableTreeNode("JTree")
@@ -57,11 +57,11 @@ fun createUI(): Component {
     val isSelected = it.length % 2 == 0
     val c = JCheckBox(it, isSelected)
     c.alignmentX = Component.LEFT_ALIGNMENT
-    list1.add(c)
+    box.add(c)
     model.addElement(CheckBoxNode(it, isSelected))
     root.add(DefaultMutableTreeNode(CheckBoxNode(it, isSelected)))
   }
-  list3.model = DefaultTreeModel(root)
+  tree.model = DefaultTreeModel(root)
 
   return JPanel(BorderLayout()).also {
     it.add(JLabel("JCheckBox in ", SwingConstants.CENTER), BorderLayout.NORTH)
@@ -108,8 +108,8 @@ private class CheckBoxList(
         if (SwingUtilities.isLeftMouseButton(e) && index >= 0) {
           (model as? DefaultListModel<CheckBoxNode>)?.also {
             val node = it[index]
+            // DefaultListModel#set(...) fires contentsChanged, so the JList is repainted
             it[index] = CheckBoxNode(node.text, !node.selected)
-            repaint(getCellBounds(index, index))
           }
         }
       }
@@ -125,15 +125,22 @@ private class CheckBoxList(
   // @see SwingUtilities2.pointOutsidePrefSize(...)
   private fun pointOutsidePrefSize(p: Point): Boolean {
     val i = locationToIndex(p)
+    // JList#locationToIndex(...) returns -1 if the model is empty
+    if (i < 0) {
+      return true
+    }
     val cbn = model.getElementAt(i)
     val c = cellRenderer.getListCellRendererComponent(this, cbn, i, false, false)
     val rect = getCellBounds(i, i)
     rect.width = c.preferredSize.width
-    return i < 0 || !rect.contains(p)
+    return !rect.contains(p)
   }
 
   override fun processMouseEvent(e: MouseEvent) {
-    if (!pointOutsidePrefSize(e.point)) {
+    // Always process these events, otherwise the selection remains adjusting and
+    // the rollover remains painted when the mouse is released or exits outside the cell
+    val isEndEvent = e.id == MouseEvent.MOUSE_RELEASED || e.id == MouseEvent.MOUSE_EXITED
+    if (isEndEvent || !pointOutsidePrefSize(e.point)) {
       super.processMouseEvent(e)
     }
   }
@@ -221,11 +228,8 @@ private class CheckBoxNodeRenderer : TreeCellRenderer {
   ): Component {
     if (leaf && value is DefaultMutableTreeNode) {
       checkBox.isOpaque = false
-      val userObject = value.userObject
-      if (userObject is CheckBoxNode) {
-        checkBox.text = userObject.text
-        checkBox.isSelected = userObject.selected
-      }
+      checkBox.isSelected = (value.userObject as? CheckBoxNode)?.selected == true
+      checkBox.text = value.toString()
       return checkBox
     }
     return tcr.getTreeCellRendererComponent(
