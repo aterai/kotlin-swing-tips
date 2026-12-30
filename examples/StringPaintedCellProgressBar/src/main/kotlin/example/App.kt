@@ -1,6 +1,7 @@
 package example
 
 import java.awt.*
+import java.util.concurrent.ExecutionException
 import javax.swing.*
 import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
@@ -19,6 +20,8 @@ private val table = object : JTable(model) {
     val progressColumn = getColumnModel().getColumn(progressIndex)
     progressColumn.setCellRenderer(ProgressRenderer())
   }
+
+  override fun isCellEditable(row: Int, column: Int) = false
 }
 private var rowNumber = 0
 
@@ -80,7 +83,8 @@ private fun setProgressValue(worker: SwingWorker<*, *>, value: Any) {
 private class ProgressWorker : BackgroundTask() {
   override fun process(chunks: MutableList<ProgressValue>) {
     if (table.isDisplayable && !isCancelled) {
-      chunks.forEach { setProgressValue(this, it) }
+      // Only the latest value is displayed, so the older ones can be skipped.
+      setProgressValue(this, chunks.last())
     } else {
       cancel(true)
     }
@@ -98,6 +102,7 @@ private class ProgressRenderer : TableCellRenderer {
 
   init {
     progressBar.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2))
+    progressBar.isStringPainted = true
   }
 
   override fun getTableCellRendererComponent(
@@ -110,35 +115,16 @@ private class ProgressRenderer : TableCellRenderer {
   ): Component? = if (value is ProgressValue) {
     val current = value.progress
     val lengthOfTask = value.lengthOfTask
-    when {
-      current < 0 -> renderer.getTableCellRendererComponent(
-        table,
-        "Canceled",
-        isSelected,
-        hasFocus,
-        row,
-        column,
-      )
-
-      current < lengthOfTask -> progressBar.also {
-        it.value = current * 100 / lengthOfTask
-        it.isStringPainted = true
-        it.string = "$current/$lengthOfTask"
-      }
-
-      else -> renderer.getTableCellRendererComponent(
-        table,
-        "Done",
-        isSelected,
-        hasFocus,
-        row,
-        column,
-      )
+    progressBar.also {
+      it.value = current * 100 / lengthOfTask
+      it.string = "$current/$lengthOfTask"
     }
   } else {
+    // The task has not started yet, or SwingWorker#done() has replaced the
+    // progress value with a message.
     renderer.getTableCellRendererComponent(
       table,
-      value?.toString() ?: "",
+      value,
       isSelected,
       hasFocus,
       row,
@@ -201,11 +187,15 @@ private open class BackgroundTask : SwingWorker<Int, ProgressValue>() {
   private val randomSleep = (1..50).random()
   protected val resultMessage: String
     get() {
-      val message = runCatching {
-        val total = get()
-        if (total >= 0) "Done" else "Disposed"
-      }.getOrNull() ?: "Interrupted"
-      return message
+      val text = try {
+        "Done(${get()}ms)"
+      } catch (ex: InterruptedException) {
+        Thread.currentThread().interrupt()
+        ex.message
+      } catch (ex: ExecutionException) {
+        ex.message
+      }
+      return text ?: "Interrupted"
     }
 
   @Throws(InterruptedException::class)
