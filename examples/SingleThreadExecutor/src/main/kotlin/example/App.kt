@@ -2,10 +2,12 @@ package example
 
 import java.awt.*
 import java.awt.event.HierarchyEvent
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import javax.swing.*
 import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
+import javax.swing.table.TableCellRenderer
 import javax.swing.table.TableRowSorter
 
 private const val PROGRESS_COLUMN = 2
@@ -20,6 +22,8 @@ private val table = object : JTable(model) {
     val progressColumn = getColumnModel().getColumn(progressIndex)
     progressColumn.setCellRenderer(ProgressRenderer())
   }
+
+  override fun isCellEditable(row: Int, column: Int) = false
 }
 private var rowNumber = 0
 private val executor = Executors.newSingleThreadExecutor()
@@ -30,7 +34,7 @@ fun createUI(): Component {
   // column no longer exists in the TableColumnModel when the LookAndFeel is
   // changed. Its value (a SwingWorker) is still available from the TableModel.
   table.removeColumn(table.columnModel.getColumn(WORKER_COLUMN))
-  addProgressRow("Name 1", 100, null)
+  addProgressRow("Name 1", "Done(0ms)", null)
 
   val scrollPane = JScrollPane(table)
   scrollPane.viewport.background = Color.WHITE
@@ -62,7 +66,7 @@ fun createUI(): Component {
   }
 }
 
-private fun addProgressRow(name: String, progress: Int, worker: SwingWorker<*, *>?) {
+private fun addProgressRow(name: String, progress: Any, worker: SwingWorker<*, *>?) {
   val rowData = arrayOf(rowNumber, name, progress, worker)
   model.addRow(rowData)
   rowNumber++
@@ -88,7 +92,8 @@ private fun setProgressValue(worker: SwingWorker<*, *>, value: Any) {
 private class ProgressWorker : BackgroundTask() {
   override fun process(chunks: MutableList<Int>) {
     if (table.isDisplayable && !isCancelled) {
-      chunks.forEach { setProgressValue(this, it) }
+      // Only the latest value is displayed, so the older ones can be skipped.
+      setProgressValue(this, chunks.last())
     } else {
       cancel(true)
     }
@@ -100,8 +105,9 @@ private class ProgressWorker : BackgroundTask() {
   }
 }
 
-private class ProgressRenderer : DefaultTableCellRenderer() {
+private class ProgressRenderer : TableCellRenderer {
   private val progressBar = JProgressBar()
+  private val renderer = DefaultTableCellRenderer()
 
   init {
     progressBar.setBorder(BorderFactory.createEmptyBorder(2, 2, 2, 2))
@@ -115,24 +121,14 @@ private class ProgressRenderer : DefaultTableCellRenderer() {
     row: Int,
     column: Int,
   ): Component? = if (value is Int) {
-    if (0 <= value && value < progressBar.maximum) {
-      progressBar.setValue(value)
-      progressBar
-    } else {
-      val text = if (value < 0) "Canceled" else "Done(0ms)"
-      super.getTableCellRendererComponent(
-        table,
-        text,
-        isSelected,
-        hasFocus,
-        row,
-        column,
-      )
-    }
+    // The task is not done yet: use the JProgressBar as the renderer.
+    progressBar.setValue(value)
+    progressBar
   } else {
-    super.getTableCellRendererComponent(
+    // The progress value has been replaced with a message.
+    renderer.getTableCellRendererComponent(
       table,
-      value.toString(),
+      value,
       isSelected,
       hasFocus,
       row,
@@ -165,8 +161,11 @@ private class TablePopupMenu : JPopupMenu() {
 
   fun cancelWorker(modelRow: Int) {
     val worker = model.getValueAt(modelRow, WORKER_COLUMN) as? SwingWorker<*, *>
-    if (worker?.isDone != true) {
-      worker?.cancel(true)
+    if (worker != null && !worker.isDone) {
+      worker.cancel(true)
+      // Newer JDKs do not call SwingWorker#done() if the task is
+      // cancelled while it is still waiting in the queue of the executor.
+      model.setValueAt("Cancelled", modelRow, PROGRESS_COLUMN)
     }
   }
 
@@ -186,7 +185,6 @@ private class TablePopupMenu : JPopupMenu() {
     for (viewRow in selection) {
       cancelWorker(table.convertRowIndexToModel(viewRow))
     }
-    table.repaint()
   }
 }
 
@@ -194,11 +192,15 @@ private open class BackgroundTask : SwingWorker<Int, Int>() {
   private val randomSleep = (1..50).random()
   protected val resultMessage: String
     get() {
-      val message = runCatching {
-        val total = get()
-        if (total >= 0) "Done" else "Disposed"
-      }.getOrNull() ?: "Interrupted"
-      return message
+      val text = try {
+        "Done(${get()}ms)"
+      } catch (ex: InterruptedException) {
+        Thread.currentThread().interrupt()
+        ex.message
+      } catch (ex: ExecutionException) {
+        ex.message
+      }
+      return text ?: "Interrupted"
     }
 
   @Throws(InterruptedException::class)
