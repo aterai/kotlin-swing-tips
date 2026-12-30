@@ -30,12 +30,7 @@ fun createUI(): Component {
     }
   }
   (tree2.cellRenderer as? DefaultTreeCellRenderer)?.also {
-    tree2.cellEditor = object : DefaultTreeCellEditor(tree2, it) {
-      override fun isCellEditable(e: EventObject?): Boolean {
-        val o = tree.lastSelectedPathComponent
-        return super.isCellEditable(e) && o is TreeNode && o.isLeaf
-      }
-    }
+    tree2.cellEditor = LeafTreeCellEditor(tree2, it)
   }
   tree2.isEditable = true
 
@@ -54,6 +49,18 @@ private fun createTitledPanel(
   p.border = BorderFactory.createTitledBorder(title)
   p.add(c)
   return p
+}
+
+private class LeafTreeCellEditor(
+  tree: JTree,
+  renderer: DefaultTreeCellRenderer,
+) : DefaultTreeCellEditor(tree, renderer) {
+  override fun isCellEditable(e: EventObject?): Boolean {
+    // When multiple nodes are selected, the F2 key edits the lead node, but
+    // JTree#getLastSelectedPathComponent() returns the first selected node
+    val node = tree.leadSelectionPath?.lastPathComponent
+    return super.isCellEditable(e) && node is TreeNode && node.isLeaf
+  }
 }
 
 fun main() {
