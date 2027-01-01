@@ -5,6 +5,7 @@ import java.awt.event.InputEvent
 import java.awt.event.KeyEvent
 import javax.swing.*
 
+private val ACCELERATOR_COLOR = Color(0xEC_64_64)
 private val popup = JPopupMenu()
 
 fun createUI(): Component {
@@ -14,10 +15,8 @@ fun createUI(): Component {
       changeAccelerator(isSelected)
     }
   }
-  check.addActionListener {
-    changeAccelerator(check.isSelected)
-    SwingUtilities.updateComponentTreeUI(check.rootPane)
-  }
+  // JCheckBox#updateUI() is also called here, so changeAccelerator(...) is executed
+  check.addActionListener { SwingUtilities.updateComponentTreeUI(check.rootPane) }
 
   val menu = LookAndFeelUtils.createLookAndFeelMenu()
   menu.setMnemonic('L')
@@ -33,7 +32,6 @@ fun createUI(): Component {
   sub.add("MenuItem3").setAccelerator(ks3)
   sub.add(JCheckBoxMenuItem("JCheckBoxMenuItem")).setAccelerator(ks4)
   sub.add(JRadioButtonMenuItem("JRadioButtonMenuItem")).setAccelerator(ks5)
-  menu.add(sub)
   val mb = JMenuBar()
   mb.add(menu)
   mb.add(sub)
@@ -55,26 +53,22 @@ fun createUI(): Component {
 }
 
 private fun changeAccelerator(selected: Boolean) {
-  var color1: Color
-  var color2: Color?
-  var font: Font?
+  // Always derive from the current LookAndFeel defaults, not from the overridden values
+  val def = UIManager.getLookAndFeelDefaults()
   for (prefix in listOf("MenuItem", "CheckBoxMenuItem", "RadioButtonMenuItem")) {
-    val key1 = "$prefix.acceleratorForeground"
-    val key2 = "$prefix.acceleratorSelectionForeground"
-    val key3 = "$prefix.acceleratorFont"
+    val foregroundKey = "$prefix.acceleratorForeground"
+    val selectionKey = "$prefix.acceleratorSelectionForeground"
+    val fontKey = "$prefix.acceleratorFont"
     if (selected) {
-      color1 = Color(0xEC_64_64)
-      color2 = Color.WHITE
-      font = UIManager.getFont(key3)?.deriveFont(10f)
+      UIManager.put(foregroundKey, ACCELERATOR_COLOR)
+      UIManager.put(selectionKey, Color.WHITE)
+      UIManager.put(fontKey, def.getFont(fontKey)?.deriveFont(10f))
     } else {
-      val def = UIManager.getLookAndFeelDefaults()
-      color1 = def.getColor(key1)
-      color2 = def.getColor(key2)
-      font = def.getFont(key3)
+      // Putting null removes the override and restores the LookAndFeel default
+      UIManager.put(foregroundKey, null)
+      UIManager.put(selectionKey, null)
+      UIManager.put(fontKey, null)
     }
-    UIManager.put(key1, color1)
-    UIManager.put(key2, color2)
-    UIManager.put(key3, font)
   }
   SwingUtilities.updateComponentTreeUI(popup)
 }
