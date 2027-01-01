@@ -136,10 +136,8 @@ class CheckBoxNodeRenderer : TreeCellRenderer {
     checkBox.isEnabled = tree.isEnabled
     checkBox.font = tree.font
     (treeNode.userObject as? CheckBoxNode)?.also {
-      val indeterminate = it.status === Status.INDETERMINATE
-      checkBox.icon = if (indeterminate) IndeterminateIcon() else null
-      (c as? JLabel)?.text = it.label
-      checkBox.isSelected = it.status === Status.SELECTED
+      // The label text is already set, since CheckBoxNode#toString() returns the label
+      checkBox.setStatus(it.status)
     }
     panel.add(c)
     return panel
@@ -194,16 +192,8 @@ class CheckBoxNodeEditor :
     val treeNode = value as? DefaultMutableTreeNode ?: return c
     checkBox.isEnabled = tree.isEnabled
     checkBox.font = tree.font
-    // checkBox.setFocusable(false)
-    // checkBox.setOpaque(false)
     (treeNode.userObject as? CheckBoxNode)?.also {
-      if (it.status === Status.INDETERMINATE) {
-        checkBox.icon = IndeterminateIcon()
-      } else {
-        checkBox.icon = null
-      }
-      (c as? JLabel)?.text = it.label
-      checkBox.isSelected = it.status === Status.SELECTED
+      checkBox.setStatus(it.status)
       label = it.label
     }
     panel.add(c)

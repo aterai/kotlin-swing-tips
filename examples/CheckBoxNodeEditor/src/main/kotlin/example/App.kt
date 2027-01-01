@@ -54,6 +54,11 @@ open class TriStateCheckBox : JCheckBox() {
     }
     isOpaque = false
   }
+
+  fun setStatus(status: Status) {
+    icon = if (status == Status.INDETERMINATE) IndeterminateIcon() else null
+    isSelected = status == Status.SELECTED
+  }
 }
 
 class IndeterminateIcon : Icon {
