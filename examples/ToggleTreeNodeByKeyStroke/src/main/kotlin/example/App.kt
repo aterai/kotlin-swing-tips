@@ -10,26 +10,31 @@ fun createUI(): Component {
   val tree = JTree()
   tree.setBorder(BorderFactory.createTitledBorder("Ctrl+T: toggle TreeNode"))
   val im = tree.getInputMap(JComponent.WHEN_FOCUSED)
-  val modifiers1 = InputEvent.CTRL_DOWN_MASK
-  im.put(KeyStroke.getKeyStroke(KeyEvent.VK_T, modifiers1), "toggle")
-  val modifiers2 = InputEvent.CTRL_DOWN_MASK or InputEvent.SHIFT_DOWN_MASK
-  im.put(KeyStroke.getKeyStroke(KeyEvent.VK_T, modifiers2), "toggle2")
+  val ctrl = InputEvent.CTRL_DOWN_MASK
+  // "toggle" is the action name registered by BasicTreeUI (TreeToggleAction)
+  im.put(KeyStroke.getKeyStroke(KeyEvent.VK_T, ctrl), "toggle")
+  val ctrlShift = ctrl or InputEvent.SHIFT_DOWN_MASK
+  im.put(KeyStroke.getKeyStroke(KeyEvent.VK_T, ctrlShift), "toggleExpandedState")
   val act = object : AbstractAction() {
     override fun actionPerformed(e: ActionEvent) {
-      val row = tree.getLeadSelectionRow()
-      val path = tree.getPathForRow(row)
-      if (tree.isExpanded(path)) {
-        tree.collapsePath(path)
-      } else {
-        tree.expandPath(path)
-      }
+      toggleExpandedState(tree)
     }
   }
-  tree.actionMap.put("toggle2", act)
+  tree.actionMap.put("toggleExpandedState", act)
   return JPanel(BorderLayout(2, 2)).also {
     it.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5))
     it.add(JScrollPane(tree))
     it.preferredSize = Dimension(320, 240)
+  }
+}
+
+private fun toggleExpandedState(tree: JTree) {
+  // The path is null if there is no visible lead row, and JTree ignores null paths
+  val path = tree.getPathForRow(tree.leadSelectionRow)
+  if (tree.isExpanded(path)) {
+    tree.collapsePath(path)
+  } else {
+    tree.expandPath(path) // does nothing if the node is a leaf
   }
 }
 
