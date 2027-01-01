@@ -5,46 +5,23 @@ import java.beans.PropertyChangeEvent
 import java.beans.PropertyChangeListener
 import javax.swing.*
 
+private const val TITLE_KEY = "ProgressMonitor.progressText"
+
 fun createUI(): Component {
-  val key = "ProgressMonitor.progressText"
   val area = JTextArea()
   area.isEditable = false
-  area.append("%s: %s%n".format(key, UIManager.getString(key)))
+  area.append("%s: %s%n".format(TITLE_KEY, UIManager.getString(TITLE_KEY)))
 
   val textField = JTextField("Title Progress...")
   val check = JCheckBox("Default")
   check.addActionListener { textField.setEnabled(!check.isSelected) }
 
-  val monitor = ProgressMonitor(null, "message", "note", 0, 100)
-
   val runButton = JButton("run")
   runButton.addActionListener {
     runButton.isEnabled = false
-    val title = if (check.isSelected) null else textField.getText()
-    UIManager.put(key, title)
-    monitor.setProgress(0)
-    val worker = object : BackgroundTask() {
-      override fun process(chunks: List<String>) {
-        chunks.forEach(monitor::setNote)
-      }
-
-      override fun done() {
-        runButton.isEnabled = true
-        monitor.close()
-        runCatching {
-          val msg = if (isCancelled) "Cancelled" else get()
-          area.append("$msg\n")
-        }.onFailure {
-          if (it is InterruptedException) {
-            Thread.currentThread().interrupt()
-          }
-          area.append("Error: ${it.message}\n")
-        }
-        area.caretPosition = area.document.length
-      }
-    }
-    worker.addPropertyChangeListener(ProgressListener(monitor))
-    worker.execute()
+    // Putting null removes the key, so the localized default title is used
+    UIManager.put(TITLE_KEY, if (check.isSelected) null else textField.getText())
+    createWorker(runButton, area).execute()
   }
 
   val box = Box.createHorizontalBox().also {
@@ -62,6 +39,35 @@ fun createUI(): Component {
     it.border = BorderFactory.createEmptyBorder(5, 5, 5, 5)
     it.preferredSize = Dimension(320, 240)
   }
+}
+
+private fun createWorker(
+  runButton: JButton,
+  area: JTextArea,
+): SwingWorker<String, String> {
+  val monitor = ProgressMonitor(runButton.rootPane, "message", "note", 0, 100)
+  val worker = object : BackgroundTask() {
+    override fun process(chunks: List<String>) {
+      chunks.forEach(monitor::setNote)
+    }
+
+    override fun done() {
+      runButton.isEnabled = true
+      monitor.close()
+      runCatching {
+        val msg = if (isCancelled) "Cancelled" else get()
+        area.append("$msg\n")
+      }.onFailure {
+        if (it is InterruptedException) {
+          Thread.currentThread().interrupt()
+        }
+        area.append("Error: ${it.message}\n")
+      }
+      area.caretPosition = area.document.length
+    }
+  }
+  worker.addPropertyChangeListener(ProgressListener(monitor))
+  return worker
 }
 
 private open class BackgroundTask : SwingWorker<String, String>() {
@@ -92,12 +98,21 @@ private class ProgressListener(
   }
 
   override fun propertyChange(e: PropertyChangeEvent) {
-    if ("progress" == e.propertyName) {
-      monitor.setProgress(e.newValue as? Int ?: 0)
-      val o = e.source
-      if (o is SwingWorker<*, *> && (o.isDone || monitor.isCanceled)) {
-        o.cancel(true)
-      }
+    val o = e.source
+    if ("progress" == e.propertyName && o is SwingWorker<*, *>) {
+      updateProgress(o, e.newValue as? Int ?: 0)
+    }
+  }
+
+  private fun updateProgress(
+    task: SwingWorker<*, *>,
+    progress: Int,
+  ) {
+    if (monitor.isCanceled) {
+      task.cancel(true)
+    } else if (!task.isDone) {
+      // An event delivered after the task is done would reopen the closed dialog
+      monitor.setProgress(progress)
     }
   }
 }
