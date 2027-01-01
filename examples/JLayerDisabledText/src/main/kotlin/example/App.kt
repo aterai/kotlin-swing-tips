@@ -4,10 +4,10 @@ import java.awt.*
 import java.awt.event.InputEvent
 import java.awt.event.KeyAdapter
 import java.awt.event.MouseAdapter
-import java.awt.image.BufferedImage
 import java.beans.PropertyChangeEvent
 import javax.swing.*
 import javax.swing.plaf.LayerUI
+import javax.swing.plaf.basic.BasicHTML
 
 fun createUI(): Component {
   UIManager.put("Button.disabledText", Color.RED)
@@ -18,14 +18,15 @@ fun createUI(): Component {
   val layer5 = DisableInputLayerUI<AbstractButton>()
 
   val check = JCheckBox("setEnabled", true)
-  check.addActionListener { e ->
-    val isSelected = (e.source as? JCheckBox)?.isSelected == true
-    button1.isEnabled = isSelected
-    button2.isEnabled = isSelected
-    button2.foreground = if (isSelected) Color.BLACK else Color.RED
-    layer3.setLocked(!isSelected)
-    button4.isEnabled = isSelected
-    layer5.setLocked(!isSelected)
+  check.addActionListener {
+    val enabled = check.isSelected
+    button1.isEnabled = enabled
+    button2.isEnabled = enabled
+    button2.foreground =
+      if (enabled) UIManager.getColor("Button.foreground") else Color.RED
+    layer3.setLocked(!enabled)
+    button4.isEnabled = enabled
+    layer5.setLocked(!enabled)
   }
 
   val p1 = JPanel()
@@ -63,8 +64,9 @@ private fun makeButton(title: String): JButton {
   val pop = JPopupMenu()
   pop.add(title)
   val button = JButton(title)
-  if (title.isNotEmpty()) {
-    button.mnemonic = title.codePointAt(0)
+  if (title.isNotEmpty() && !BasicHTML.isHTMLString(title)) {
+    // The virtual key code of a letter key is its uppercase letter: 's' (115) is VK_F4
+    button.mnemonic = Character.toUpperCase(title.codePointAt(0))
   }
   button.toolTipText = title
   button.componentPopupMenu = pop
@@ -75,7 +77,7 @@ private class DisableInputLayerUI<V : AbstractButton> : LayerUI<V>() {
   private val mouseBlocker = object : MouseAdapter() { /* do nothing */ }
   private val keyBlocker = object : KeyAdapter() { /* do nothing */ }
   private var isBlocking = false
-  private var buf: BufferedImage? = null
+  private var mnemonic = 0
 
   override fun installUI(c: JComponent) {
     super.installUI(c)
@@ -124,9 +126,15 @@ private class DisableInputLayerUI<V : AbstractButton> : LayerUI<V>() {
     if (CMD_BLOCKING == e.propertyName) {
       val b = l.view
       b.isFocusable = !isBlocking
-      b.mnemonic = if (isBlocking) 0 else b.text.codePointAt(0)
-      b.foreground = if (isBlocking) Color.RED else Color.BLACK
-      l.glassPane.isVisible = e.newValue as? Boolean == true
+      if (isBlocking) {
+        mnemonic = b.mnemonic
+        b.mnemonic = 0
+        b.foreground = Color.RED
+      } else {
+        b.mnemonic = mnemonic
+        b.foreground = UIManager.getColor("Button.foreground")
+      }
+      l.glassPane.isVisible = isBlocking
     }
   }
 
@@ -137,15 +145,12 @@ private class DisableInputLayerUI<V : AbstractButton> : LayerUI<V>() {
     if (c is JLayer<*>) {
       val view = c.view
       if (isBlocking) {
-        val d = view.size
-        val img = buf?.takeIf { it.width == d.width && it.height == d.height }
-          ?: BufferedImage(d.width, d.height, BufferedImage.TYPE_INT_ARGB)
-        val g2 = img.createGraphics()
+        // Paint directly: reusing an image without clearing it
+        // makes the button gradually opaque
+        val g2 = g.create() as? Graphics2D ?: return
         g2.composite = AlphaComposite.getInstance(AlphaComposite.SRC_OVER, .25f)
         view.paint(g2)
         g2.dispose()
-        g.drawImage(img, 0, 0, c)
-        buf = img
       } else {
         view.paint(g)
       }
