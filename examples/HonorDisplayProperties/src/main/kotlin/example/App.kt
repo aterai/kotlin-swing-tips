@@ -22,22 +22,18 @@ fun createUI(): Component {
   val buf = StringBuilder(300)
   buf.append("<html>JEditorPane#setFont(new Font('Serif', Font.PLAIN, 16));<br />")
   val styles = htmlEditorKit.styleSheet
-  val rules = styles.styleNames
-  for (r in rules) {
-    val name = r.toString()
-    if ("body" == name) {
-      val rule = styles.getRule(name)
-      for (a in rule.attributeNames) {
-        buf.append("$a: ${rule.getAttribute(a)}<br />")
-      }
+  // The style named "body" in the default style sheet of the HTMLEditorKit
+  styles.getStyle("body")?.also { rule ->
+    for (name in rule.attributeNames) {
+      buf.append("$name: ${rule.getAttribute(name)}<br />")
     }
   }
   editor.text = buf.toString()
 
   val check = JCheckBox("JEditorPane.HONOR_DISPLAY_PROPERTIES")
-  check.addActionListener { e ->
-    val b = (e.source as? JCheckBox)?.isSelected == true
-    editor.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, b)
+  check.addActionListener {
+    val honor = check.isSelected
+    editor.putClientProperty(JEditorPane.HONOR_DISPLAY_PROPERTIES, honor)
   }
 
   return JPanel(BorderLayout()).also {
