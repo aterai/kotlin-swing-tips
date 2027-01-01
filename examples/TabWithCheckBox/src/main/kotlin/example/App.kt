@@ -7,21 +7,25 @@ private var counter = 0
 
 fun createUI(): Component {
   val tabs = object : JTabbedPane() {
-    override fun addTab(
+    override fun insertTab(
       title: String?,
-      content: Component?,
+      icon: Icon?,
+      c: Component?,
+      tip: String?,
+      index: Int,
     ) {
-      super.addTab(title, content)
+      super.insertTab(title, icon, c, tip, index)
       val check = JCheckBox().also {
         it.isOpaque = false
         it.isFocusable = false
       }
       val p = JPanel(FlowLayout(FlowLayout.LEADING, 0, 0)).also {
         it.isOpaque = false
-        it.add(check, BorderLayout.WEST)
-        it.add(JLabel(title))
+        it.add(check)
+        it.add(JLabel(title, icon, LEADING))
       }
-      setTabComponentAt(tabCount - 1, p)
+      // The index may shift if the component has already been added
+      setTabComponentAt(indexOfComponent(c), p)
     }
   }
   tabs.addTab("JTree", JScrollPane(JTree()))

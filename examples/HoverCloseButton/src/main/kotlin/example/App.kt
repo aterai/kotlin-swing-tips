@@ -3,7 +3,6 @@ package example
 import java.awt.*
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
-import java.awt.event.MouseMotionListener
 import javax.swing.*
 
 fun createUI(): Component {
@@ -18,44 +17,51 @@ fun createUI(): Component {
   }
 }
 
-private class HoverCloseButtonTabbedPane(
-  tabPlacement: Int = TOP,
-) : JTabbedPane(tabPlacement, SCROLL_TAB_LAYOUT) {
-  private var hoverHandler: MouseMotionListener? = null
+private class HoverCloseButtonTabbedPane : JTabbedPane(TOP, SCROLL_TAB_LAYOUT) {
+  private var hoverHandler: MouseAdapter? = null
 
   override fun updateUI() {
+    removeMouseListener(hoverHandler)
     removeMouseMotionListener(hoverHandler)
     super.updateUI()
     hoverHandler = object : MouseAdapter() {
-      private var prev = -1
-
       override fun mouseMoved(e: MouseEvent) {
-        val src = e.component as? JTabbedPane
-        val focused = src?.indexAtLocation(e.x, e.y)
-        if (focused != null && focused != prev) {
-          for (i in 0..<src.tabCount) {
-            (src.getTabComponentAt(i) as? TabPanel)?.setButtonVisible(i == focused)
-          }
-          prev = focused
-        }
+        updateCloseButtons(e.point)
+      }
+
+      override fun mouseExited(e: MouseEvent) {
+        // Also fired when the cursor enters the close button, which is still inside the tab
+        updateCloseButtons(e.point)
       }
     }
+    addMouseListener(hoverHandler)
     addMouseMotionListener(hoverHandler)
   }
 
-  override fun addTab(
+  override fun insertTab(
     title: String?,
-    content: Component?,
+    icon: Icon?,
+    c: Component?,
+    tip: String?,
+    index: Int,
   ) {
-    super.addTab(title, content)
-    setTabComponentAt(tabCount - 1, TabPanel(this, title, content))
+    super.insertTab(title, icon, c, tip, index)
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), TabPanel(this, title, icon))
+  }
+
+  private fun updateCloseButtons(pt: Point) {
+    val hovered = indexAtLocation(pt.x, pt.y)
+    for (i in 0..<tabCount) {
+      (getTabComponentAt(i) as? TabPanel)?.setButtonVisible(i == hovered)
+    }
   }
 }
 
 private class TabPanel(
   pane: JTabbedPane,
   title: String?,
-  content: Component?,
+  icon: Icon?,
 ) : JPanel(BorderLayout()) {
   private val button = object : JButton(CloseTabIcon()) {
     override fun updateUI() {
@@ -71,17 +77,16 @@ private class TabPanel(
 
   init {
     isOpaque = false
-    val label = object : JLabel() {
+    val label = object : JLabel(title, icon, LEADING) {
       override fun getPreferredSize(): Dimension {
         val dim = super.getPreferredSize()
         val bw = if (button.isVisible) button.preferredSize.width else 0
         return Dimension(TAB_WIDTH - bw, dim.height)
       }
     }
-    label.text = title
     label.border = BorderFactory.createEmptyBorder(0, 0, 0, 1)
     button.addActionListener {
-      val idx = pane.indexOfComponent(content)
+      val idx = pane.indexOfTabComponent(this)
       pane.removeTabAt(idx)
       if (pane.tabCount > idx) {
         (pane.getTabComponentAt(idx) as? TabPanel)?.setButtonVisible(true)

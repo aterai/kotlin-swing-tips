@@ -78,11 +78,15 @@ private fun closeAllButActiveTab(tabs: JTabbedPane) {
 }
 
 private class TabLabelTabbedPane : JTabbedPane() {
-  override fun addTab(
-    title: String,
-    content: Component,
+  override fun insertTab(
+    title: String?,
+    icon: Icon?,
+    c: Component?,
+    tip: String?,
+    index: Int,
   ) {
-    val button = JButton(title)
+    super.insertTab(title, icon, c, tip, index)
+    val button = JButton(title, icon)
     button.isContentAreaFilled = false
     button.isFocusPainted = false
     button.isOpaque = false
@@ -94,8 +98,8 @@ private class TabLabelTabbedPane : JTabbedPane() {
         updateRolloverTab(e)
       }
     })
-    super.addTab(title, content)
-    setTabComponentAt(tabCount - 1, button)
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), button)
   }
 
   private fun updateSelectedTab(button: Component) {

@@ -8,9 +8,9 @@ import javax.swing.*
 import javax.swing.plaf.LayerUI
 
 fun createUI(): Component {
-  val tabbedPane0 = CloseableTabbedPane()
-  val tabbedPane1 = JTabbedPane()
-  listOf(tabbedPane0, tabbedPane1).forEach {
+  val tabs1 = CloseableTabbedPane()
+  val tabs2 = JTabbedPane()
+  listOf(tabs1, tabs2).forEach {
     it.addTab("1111111111111111111111111", JLabel("111"))
     it.addTab("22222222222222222", JLabel("222"))
     it.addTab("333", JLabel("333"))
@@ -20,13 +20,13 @@ fun createUI(): Component {
   val addTabButton = JButton("add tab")
   addTabButton.addActionListener {
     val title = LocalTime.now(ZoneId.systemDefault()).toString()
-    listOf(tabbedPane0, tabbedPane1)
+    listOf(tabs1, tabs2)
       .forEach { it.addTab(title, JLabel(title)) }
   }
 
   val sp = JSplitPane(JSplitPane.VERTICAL_SPLIT)
-  sp.topComponent = tabbedPane0
-  sp.bottomComponent = JLayer(tabbedPane1, CloseableTabbedPaneLayerUI())
+  sp.topComponent = tabs1
+  sp.bottomComponent = JLayer(tabs2, CloseableTabbedPaneLayerUI())
 
   return JPanel(BorderLayout()).also {
     it.add(sp)
@@ -64,23 +64,27 @@ private class CloseTabIcon : Icon {
 }
 
 private class CloseableTabbedPane : JTabbedPane() {
-  override fun addTab(
+  override fun insertTab(
     title: String?,
-    content: Component?,
+    icon: Icon?,
+    c: Component?,
+    tip: String?,
+    index: Int,
   ) {
+    super.insertTab(title, icon, c, tip, index)
     val tab = JPanel(BorderLayout())
     tab.isOpaque = false
-    val label = JLabel(title)
+    val label = JLabel(title, icon, LEADING)
     label.border = BorderFactory.createEmptyBorder(0, 0, 0, 4)
     val button = JButton(CLOSE_ICON)
     button.border = BorderFactory.createEmptyBorder()
     button.isContentAreaFilled = false
-    button.addActionListener { removeTabAt(indexOfComponent(content)) }
+    button.addActionListener { removeTabAt(indexOfTabComponent(tab)) }
     tab.add(label, BorderLayout.WEST)
     tab.add(button, BorderLayout.EAST)
     tab.border = BorderFactory.createEmptyBorder(2, 1, 1, 1)
-    super.addTab(title, content)
-    setTabComponentAt(tabCount - 1, tab)
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), tab)
   }
 
   companion object {
@@ -90,7 +94,6 @@ private class CloseableTabbedPane : JTabbedPane() {
 
 private class CloseableTabbedPaneLayerUI : LayerUI<JTabbedPane>() {
   private val rubberStamp = JPanel()
-  private val pt = Point()
   private val button = object : JButton(CloseTabIcon()) {
     override fun updateUI() {
       super.updateUI()
@@ -102,7 +105,7 @@ private class CloseableTabbedPaneLayerUI : LayerUI<JTabbedPane>() {
     }
   }
   private val dim = button.preferredSize
-  private val repaintRect = Rectangle(dim.width * 2, dim.height * 2)
+  private var rolloverIndex = -1
 
   private fun getTabButtonRect(
     tabbedPane: JTabbedPane,
@@ -127,7 +130,7 @@ private class CloseableTabbedPaneLayerUI : LayerUI<JTabbedPane>() {
     val tabbedPane = (c as? JLayer<*>)?.view as? JTabbedPane ?: return
     for (i in 0..<tabbedPane.tabCount) {
       val r = getTabButtonRect(tabbedPane, i)
-      button.model.isRollover = r.contains(pt)
+      button.model.isRollover = i == rolloverIndex
       SwingUtilities.paintComponent(g, button, rubberStamp, r)
     }
   }
@@ -147,26 +150,40 @@ private class CloseableTabbedPaneLayerUI : LayerUI<JTabbedPane>() {
     e: MouseEvent,
     l: JLayer<out JTabbedPane>,
   ) {
-    if (e.id == MouseEvent.MOUSE_CLICKED) {
-      pt.location = e.point
-      val tabbedPane = l.view
-      val index = tabbedPane.indexAtLocation(pt.x, pt.y)
-      if (index >= 0 && getTabButtonRect(tabbedPane, index).contains(pt)) {
-        tabbedPane.removeTabAt(index)
-      }
+    var index = getCloseButtonIndex(e, l.view)
+    if (e.id == MouseEvent.MOUSE_CLICKED && index >= 0) {
+      l.view.removeTabAt(index)
+      // Another tab may have moved under the mouse cursor
+      index = getCloseButtonIndex(e, l.view)
     }
+    updateRollover(index, l)
   }
 
   override fun processMouseMotionEvent(
     e: MouseEvent,
     l: JLayer<out JTabbedPane>,
   ) {
-    val loc = e.point
-    pt.location = loc
-    if (l.view.indexAtLocation(pt.x, pt.y) >= 0) {
-      loc.translate(-dim.width, -dim.height)
-      repaintRect.location = loc
-      l.repaint(repaintRect)
+    updateRollover(getCloseButtonIndex(e, l.view), l)
+  }
+
+  private fun getCloseButtonIndex(
+    e: MouseEvent,
+    tabbedPane: JTabbedPane,
+  ): Int {
+    // The event source may be a child component of the JTabbedPane
+    val pt = SwingUtilities.convertPoint(e.component, e.point, tabbedPane)
+    val index = tabbedPane.indexAtLocation(pt.x, pt.y)
+    val hit = index >= 0 && getTabButtonRect(tabbedPane, index).contains(pt)
+    return if (hit) index else -1
+  }
+
+  private fun updateRollover(
+    index: Int,
+    l: JLayer<out JTabbedPane>,
+  ) {
+    if (index != rolloverIndex) {
+      rolloverIndex = index
+      l.repaint()
     }
   }
 

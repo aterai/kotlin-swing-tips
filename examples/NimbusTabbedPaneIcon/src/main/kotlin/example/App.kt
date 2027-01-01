@@ -4,9 +4,9 @@ import java.awt.*
 import javax.swing.*
 
 fun createUI(): Component {
-  val tabbedPane0 = JTabbedPane()
-  addTabs(tabbedPane0)
-  val tabbedPane1 = object : JTabbedPane() {
+  val tabs1 = JTabbedPane()
+  addTabs(tabs1)
+  val tabs2 = object : JTabbedPane() {
     override fun insertTab(
       title: String?,
       icon: Icon?,
@@ -15,17 +15,17 @@ fun createUI(): Component {
       index: Int,
     ) {
       super.insertTab(title, icon, c, tip, index)
-      val label = JLabel(title, icon, LEADING)
-      setTabComponentAt(tabCount - 1, label)
+      // The index may shift if the component has already been added
+      setTabComponentAt(indexOfComponent(c), JLabel(title, icon, LEADING))
     }
   }
-  addTabs(tabbedPane1)
+  addTabs(tabs2)
   val mb = JMenuBar()
   mb.add(LookAndFeelUtils.createLookAndFeelMenu())
   return JPanel(GridLayout(2, 1)).also {
     EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
-    it.add(makeTitledPanel("Default addTab(title, icon, c)", tabbedPane0))
-    it.add(makeTitledPanel("TabComponent + JLabel + LEADING", tabbedPane1))
+    it.add(createTitledPanel("Default addTab(title, icon, c)", tabs1))
+    it.add(createTitledPanel("TabComponent + JLabel + LEADING", tabs2))
     it.preferredSize = Dimension(320, 240)
   }
 }
@@ -34,12 +34,10 @@ private fun addTabs(tabs: JTabbedPane): JTabbedPane {
   tabs.addTab("JTree", ColorIcon(Color.RED), JScrollPane(JTree()))
   tabs.addTab("JTable", ColorIcon(Color.GREEN), JScrollPane(JTable(8, 3)))
   tabs.addTab("JTextArea", ColorIcon(Color.BLUE), JScrollPane(JTextArea()))
-  // tabs.addTab("JSplitPane", ColorIcon(Color.ORANGE), JSplitPane())
-  // tabs.addTab("JLabel", ColorIcon(Color.CYAN), JLabel("JLabel"))
   return tabs
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {

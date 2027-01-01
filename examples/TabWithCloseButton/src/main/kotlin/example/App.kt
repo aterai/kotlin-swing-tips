@@ -13,22 +13,26 @@ fun createUI(): Component {
 }
 
 private class CloseableTabbedPane : JTabbedPane() {
-  override fun addTab(
+  override fun insertTab(
     title: String?,
-    content: Component?,
+    icon: Icon?,
+    c: Component?,
+    tip: String?,
+    index: Int,
   ) {
+    super.insertTab(title, icon, c, tip, index)
     val tab = JPanel(BorderLayout())
     tab.isOpaque = false
-    val label = JLabel(title)
+    val label = JLabel(title, icon, LEADING)
     label.border = BorderFactory.createEmptyBorder(0, 0, 0, 4)
     val button = JButton(CLOSE_ICON)
     button.border = BorderFactory.createEmptyBorder()
-    button.addActionListener { removeTabAt(indexOfComponent(content)) }
+    button.addActionListener { removeTabAt(indexOfTabComponent(tab)) }
     tab.add(label, BorderLayout.WEST)
     tab.add(button, BorderLayout.EAST)
     tab.border = BorderFactory.createEmptyBorder(2, 1, 1, 1)
-    super.addTab(title, content)
-    setTabComponentAt(tabCount - 1, tab)
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), tab)
   }
 
   companion object {

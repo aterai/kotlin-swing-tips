@@ -5,7 +5,7 @@ import javax.imageio.ImageIO
 import javax.swing.*
 
 fun createUI(): Component {
-  val tabbedPane = JTabbedPane(JTabbedPane.TOP, JTabbedPane.SCROLL_TAB_LAYOUT)
+  val tabbedPane = CompactTabbedPane()
   // [XP Style Icons - Download](https://xp-style-icons.en.softonic.com/)
   listOf(
     "example/wi0009-16.png",
@@ -15,16 +15,7 @@ fun createUI(): Component {
     "example/wi0124-16.png",
     "example/wi0126-16.png",
   ).forEach { path ->
-    val icon = makeIcon(path)
-    val label = ShrinkLabel(path, icon)
-    tabbedPane.addTab(path, icon, JLabel(path), path)
-    tabbedPane.setTabComponentAt(tabbedPane.tabCount - 1, label)
-  }
-  updateTabWidth(tabbedPane)
-  tabbedPane.addChangeListener { e ->
-    (e.source as? JTabbedPane)?.also {
-      updateTabWidth(it)
-    }
+    tabbedPane.addTab(path, makeIcon(path), JLabel(path), path)
   }
   return JPanel(BorderLayout()).also {
     it.add(tabbedPane)
@@ -38,20 +29,37 @@ private fun makeIcon(path: String): Icon {
     ?: UIManager.getIcon("html.missingImage")
 }
 
-private fun updateTabWidth(tabs: JTabbedPane) {
-  when (tabs.tabPlacement) {
-    JTabbedPane.TOP, JTabbedPane.BOTTOM -> {
-      val idx = tabs.selectedIndex
-      for (i in 0..<tabs.tabCount) {
-        (tabs.getTabComponentAt(i) as? ShrinkLabel)?.isSelected = i == idx
+private class CompactTabbedPane : JTabbedPane(TOP, SCROLL_TAB_LAYOUT) {
+  override fun doLayout() {
+    // Update the preferred sizes of the tab components before the tab bounds are calculated
+    updateTabSelectionState()
+    super.doLayout()
+  }
+
+  override fun insertTab(
+    title: String?,
+    icon: Icon?,
+    c: Component?,
+    tip: String?,
+    index: Int,
+  ) {
+    super.insertTab(title, icon, c, tip, index)
+    // The index may shift if the component has already been added
+    setTabComponentAt(indexOfComponent(c), ShrinkLabel(title, icon))
+  }
+
+  private fun updateTabSelectionState() {
+    if (tabPlacement == TOP || tabPlacement == BOTTOM) {
+      for (i in 0..<tabCount) {
+        (getTabComponentAt(i) as? ShrinkLabel)?.isSelected = i == selectedIndex
       }
     }
   }
 }
 
 private class ShrinkLabel(
-  title: String,
-  icon: Icon,
+  title: String?,
+  icon: Icon?,
 ) : JLabel(title, icon, LEFT) {
   var isSelected = false
 
