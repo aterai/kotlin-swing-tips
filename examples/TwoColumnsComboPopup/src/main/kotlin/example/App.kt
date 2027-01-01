@@ -7,53 +7,18 @@ import javax.swing.plaf.basic.ComboPopup
 import kotlin.math.max
 
 fun createUI(): Component {
-  val model = makeModel()
-  val combo = object : JComboBox<String>(model) {
-    override fun getPreferredSize(): Dimension {
-      val i = getInsets()
-      val d = super.getPreferredSize()
-      val w = max(100.0, d.width.toDouble()).toInt()
-      val h = d.height
-      val buttonWidth = 20 // ???
-      return Dimension(buttonWidth + w + i.left + i.right, h + i.top + i.bottom)
-    }
-
-    override fun updateUI() {
-      super.updateUI()
-      setModel(getModel())
-    }
-
-    override fun setModel(model: ComboBoxModel<String>) {
-      super.setModel(model)
-      val rowCount = (model.size + 1) / 2
-      setMaximumRowCount(rowCount)
-      EventQueue.invokeLater {
-        val o = getAccessibleContext().getAccessibleChild(0)
-        if (o is ComboPopup) {
-          val list = o.list
-          list.setLayoutOrientation(JList.VERTICAL_WRAP)
-          list.setVisibleRowCount(rowCount)
-          val b0 = list.border
-          val b1 = ColumnRulesBorder()
-          list.setBorder(BorderFactory.createCompoundBorder(b0, b1))
-          list.setFixedCellWidth((getPreferredSize().width - 2) / 2)
-        }
-      }
-    }
-  }
-
   val mb = JMenuBar()
   mb.add(LookAndFeelUtils.createLookAndFeelMenu())
 
   return JPanel().also {
     EventQueue.invokeLater { it.rootPane.jMenuBar = mb }
-    it.add(JComboBox(makeModel()))
-    it.add(combo)
+    it.add(JComboBox(createModel()))
+    it.add(TwoColumnsComboBox(createModel()))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeModel() = DefaultComboBoxModel<String>().also {
+private fun createModel() = DefaultComboBoxModel<String>().also {
   it.addElement("111")
   it.addElement("2222")
   it.addElement("3")
@@ -65,8 +30,57 @@ private fun makeModel() = DefaultComboBoxModel<String>().also {
   it.addElement("9999")
 }
 
+private class TwoColumnsComboBox<E>(
+  model: ComboBoxModel<E>,
+) : JComboBox<E>(model) {
+  override fun getPreferredSize(): Dimension {
+    // The insets and the arrow button are already included in the super size
+    val d = super.getPreferredSize()
+    d.width = max(MIN_WIDTH, d.width)
+    return d
+  }
+
+  override fun updateUI() {
+    super.updateUI()
+    // The LookAndFeel creates a new popup list each time
+    val o = getAccessibleContext().getAccessibleChild(0)
+    if (o is ComboPopup) {
+      val list = o.list
+      list.setLayoutOrientation(JList.VERTICAL_WRAP)
+      list.setBorder(BorderFactory.createCompoundBorder(list.border, ColumnRulesBorder()))
+      initCellWidth(list)
+    }
+  }
+
+  // Fit the columns to the viewport, because its width depends on the LookAndFeel,
+  // and a list wider than the viewport scrolls horizontally
+  private fun initCellWidth(list: JList<*>) {
+    val viewport = SwingUtilities.getAncestorOfClass(JViewport::class.java, list)
+    if (viewport is JViewport) {
+      viewport.addChangeListener {
+        list.setFixedCellWidth(viewport.width / COLUMN_COUNT)
+      }
+    }
+  }
+
+  // Called just before the popup size is calculated
+  override fun firePopupMenuWillBecomeVisible() {
+    val rowCount = (itemCount + COLUMN_COUNT - 1) / COLUMN_COUNT
+    setMaximumRowCount(rowCount)
+    val o = getAccessibleContext().getAccessibleChild(0)
+    if (o is ComboPopup) {
+      o.list.setVisibleRowCount(rowCount)
+    }
+    super.firePopupMenuWillBecomeVisible()
+  }
+
+  companion object {
+    private const val COLUMN_COUNT = 2
+    private const val MIN_WIDTH = 120
+  }
+}
+
 private class ColumnRulesBorder : Border {
-  private val insets = Insets(0, 0, 0, 0)
   private val separator = JSeparator(SwingConstants.VERTICAL)
   private val renderer = JPanel()
 
@@ -78,21 +92,14 @@ private class ColumnRulesBorder : Border {
     width: Int,
     height: Int,
   ) {
-    if (c is JComponent) {
-      val r = SwingUtilities.calculateInnerArea(c, null)
-      val sw = separator.preferredSize.width
-      val sh = r.height
-      val sx = (r.centerX - sw / 2.0).toInt()
-      val sy = r.minY.toInt()
-      val g2 = g.create() as? Graphics2D ?: return
-      SwingUtilities.paintComponent(g2, separator, renderer, sx, sy, sw, sh)
-      g2.dispose()
-    }
+    val sw = separator.preferredSize.width
+    val sx = x + (width - sw) / 2
+    SwingUtilities.paintComponent(g, separator, renderer, sx, y, sw, height)
   }
 
-  override fun getBorderInsets(c: Component?) = insets
+  override fun getBorderInsets(c: Component?) = Insets(0, 0, 0, 0)
 
-  override fun isBorderOpaque() = true
+  override fun isBorderOpaque() = false
 }
 
 private object LookAndFeelUtils {
