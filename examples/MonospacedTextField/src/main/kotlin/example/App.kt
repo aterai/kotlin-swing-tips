@@ -2,68 +2,87 @@ package example
 
 import java.awt.*
 import java.awt.font.TextAttribute
-import java.util.concurrent.ConcurrentHashMap
 import javax.swing.*
 
 fun createUI(): Component {
-  val code = "BC89FE5A"
-  val field0 = JFormattedTextField(code)
-  field0.setHorizontalAlignment(SwingConstants.RIGHT)
-  field0.setColumns(8)
-  val field1 = JFormattedTextField(code)
-  field1.setHorizontalAlignment(SwingConstants.RIGHT)
-  val mono = Font(Font.MONOSPACED, Font.PLAIN, field1.font.size)
-  field1.setFont(mono)
-  field1.setColumns(8)
-  val field2 = JFormattedTextField(code)
-  field2.setHorizontalAlignment(SwingConstants.RIGHT)
-  val attr: MutableMap<TextAttribute, Any?> = ConcurrentHashMap()
-  attr[TextAttribute.TRACKING] = -.011f
-  field2.setFont(mono.deriveFont(attr))
-  field2.setColumns(8)
-  val field3 = object : JFormattedTextField(code) {
-    override fun getPreferredSize(): Dimension {
-      val d = super.getPreferredSize()
-      d.width += 1
-      return d
-    }
-  }
-  field3.setHorizontalAlignment(SwingConstants.RIGHT)
-  field3.setFont(mono)
-  field3.setColumns(8)
-  val field4 = JFormattedTextField(code)
-  field4.setHorizontalAlignment(SwingConstants.RIGHT)
-  field4.setFont(mono)
-  field4.setColumns(9)
   val l0 = AlignedLabel("Default:")
   val l1 = AlignedLabel("MONOSPACED:")
   val l2 = AlignedLabel("TRACKING-.011f:")
-  val l3 = AlignedLabel("PreferredSize+1:")
+  val l3 = AlignedLabel("PreferredSize+2:")
   val l4 = AlignedLabel("Columns+1:")
   AlignedLabel.groupLabels(l0, l1, l2, l3, l4)
+
   val box = Box.createVerticalBox()
-  box.add(makeTitledPanel(l0, field0))
-  box.add(makeTitledPanel(l1, field1))
-  box.add(makeTitledPanel(l2, field2))
-  box.add(makeTitledPanel(l3, field3))
-  box.add(makeTitledPanel(l4, field4))
-  val log = JTextArea()
-  EventQueue.invokeLater {
-    append(log, field0, code)
-    append(log, field1, code)
-    append(log, field2, code)
-  }
+  val code = "BC89FE5A"
+  val field0 = createTextField(code, 8)
+  box.add(createTitledPanel(l0, field0))
+
+  val field1 = createTextField(code, 8)
+  val mono = Font(Font.MONOSPACED, Font.PLAIN, field1.font.size)
+  field1.setFont(mono)
+  box.add(createTitledPanel(l1, field1))
+
+  val field2 = createTextField(code, 8)
+  field2.setFont(mono.deriveFont(mapOf(TextAttribute.TRACKING to -.011f)))
+  box.add(createTitledPanel(l2, field2))
+
+  val field3 = createWideTextField(code, 8)
+  field3.setFont(mono)
+  box.add(createTitledPanel(l3, field3))
+
+  val field4 = createTextField(code, 8 + 1)
+  field4.setFont(mono)
+  box.add(createTitledPanel(l4, field4))
+
   val p = JPanel(BorderLayout())
   p.add(box, BorderLayout.WEST)
   return JPanel(BorderLayout()).also {
     it.add(p, BorderLayout.NORTH)
-    it.add(JScrollPane(log))
+    it.add(JScrollPane(createInfoTextArea(code, field0, field1, field2)))
     it.setBorder(BorderFactory.createEmptyBorder(5, 5, 5, 5))
     it.preferredSize = Dimension(320, 240)
   }
 }
 
-private fun makeTitledPanel(
+private fun createTextField(
+  code: String,
+  columns: Int,
+): JTextField {
+  val field = JFormattedTextField(code)
+  field.setHorizontalAlignment(SwingConstants.RIGHT)
+  field.setColumns(columns)
+  return field
+}
+
+private fun createWideTextField(
+  code: String,
+  columns: Int,
+): JTextField {
+  val field = object : JFormattedTextField(code) {
+    override fun getPreferredSize(): Dimension {
+      val d = super.getPreferredSize()
+      // Adding only the caret width (1px) still scrolls the text by 1px
+      d.width += 2
+      return d
+    }
+  }
+  field.setHorizontalAlignment(SwingConstants.RIGHT)
+  field.setColumns(columns)
+  return field
+}
+
+private fun createInfoTextArea(
+  code: String,
+  vararg fields: JTextField,
+): JTextArea {
+  val log = JTextArea()
+  EventQueue.invokeLater {
+    fields.forEach { append(log, it, code) }
+  }
+  return log
+}
+
+private fun createTitledPanel(
   title: Component,
   c: Component,
 ): Container {
@@ -88,8 +107,8 @@ private fun append(
 private class AlignedLabel(
   text: String,
 ) : JLabel(text) {
-  private var group = mutableListOf<AlignedLabel>()
-  private var maxWidth = 0
+  // An ungrouped label is aligned only with itself.
+  private var group = listOf(this)
 
   init {
     horizontalAlignment = RIGHT
@@ -101,20 +120,15 @@ private class AlignedLabel(
 
   private fun getSuperPreferredWidth() = super.getPreferredSize().width
 
-  private fun getMaxWidth(): Int {
-    if (maxWidth == 0 && group.isNotEmpty()) {
-      val max = group.maxOf(AlignedLabel::getSuperPreferredWidth)
-      group.forEach { al -> al.maxWidth = max }
-    }
-    return maxWidth
-  }
+  // The width is not cached so that changes of the text or font are reflected.
+  private fun getMaxWidth() = group.maxOf { it.getSuperPreferredWidth() }
 
   companion object {
     private const val INDENT = 10
 
-    fun groupLabels(vararg list: AlignedLabel) {
-      val gp = list.toMutableList()
-      gp.forEach { label -> label.group = gp }
+    fun groupLabels(vararg labels: AlignedLabel) {
+      val group = labels.toList()
+      group.forEach { it.group = group }
     }
   }
 }
