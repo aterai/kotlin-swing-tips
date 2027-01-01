@@ -51,6 +51,12 @@ private class CheckBoxNodeRenderer : TreeCellRenderer {
   private val checkBox = JCheckBox()
   private val tcr = DefaultTreeCellRenderer()
 
+  init {
+    // These properties do not depend on the node, so set them only once
+    checkBox.isOpaque = false
+    checkBox.isFocusable = false
+  }
+
   override fun getTreeCellRendererComponent(
     tree: JTree,
     value: Any?,
@@ -63,12 +69,8 @@ private class CheckBoxNodeRenderer : TreeCellRenderer {
     if (leaf && value is DefaultMutableTreeNode) {
       checkBox.isEnabled = tree.isEnabled
       checkBox.font = tree.font
-      checkBox.isOpaque = false
-      checkBox.isFocusable = false
-      (value.userObject as? CheckBoxNode)?.also {
-        checkBox.text = it.text
-        checkBox.isSelected = it.selected
-      }
+      checkBox.isSelected = (value.userObject as? CheckBoxNode)?.selected == true
+      checkBox.text = value.toString()
       return checkBox
     }
     return tcr.getTreeCellRendererComponent(
