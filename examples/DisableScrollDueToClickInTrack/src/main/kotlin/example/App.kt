@@ -46,13 +46,13 @@ fun createUI(): Component {
 
   val box = Box.createVerticalBox()
   box.border = BorderFactory.createEmptyBorder(10, 10, 10, 10)
-  box.add(makeTitledPanel("Default", slider0))
+  box.add(createTitledPanel("Default", slider0))
   box.add(Box.createVerticalStrut(20))
   box.add(JLabel(" disable scroll due to click in track"))
   box.add(Box.createVerticalStrut(10))
-  box.add(makeTitledPanel("Override TrackListener#shouldScroll(...): false", slider1))
+  box.add(createTitledPanel("Override TrackListener#shouldScroll(...): false", slider1))
   box.add(Box.createVerticalStrut(10))
-  box.add(makeTitledPanel("JLayer + Slider.onlyLeftMouseButtonDrag: false", layer))
+  box.add(createTitledPanel("JLayer + Slider.onlyLeftMouseButtonDrag: false", layer))
   box.add(Box.createVerticalGlue())
   box.components
     .toList()
@@ -65,7 +65,7 @@ fun createUI(): Component {
   }
 }
 
-private fun makeTitledPanel(
+private fun createTitledPanel(
   title: String,
   c: Component,
 ): Component {
@@ -91,12 +91,15 @@ private class DisableLeftPressedLayerUI<V : Component> : LayerUI<V>() {
     l: JLayer<out V>,
   ) {
     if (e.id == MouseEvent.MOUSE_PRESSED && SwingUtilities.isLeftMouseButton(e)) {
+      // Keep the keyboard modifiers and replace only the left button with the right button
+      val modifiers = (e.modifiersEx and InputEvent.BUTTON1_DOWN_MASK.inv()) or
+        InputEvent.BUTTON3_DOWN_MASK
       e.component.dispatchEvent(
         MouseEvent(
           e.component,
           e.id,
           e.getWhen(),
-          InputEvent.BUTTON3_DOWN_MASK,
+          modifiers,
           e.x,
           e.y,
           e.xOnScreen,
